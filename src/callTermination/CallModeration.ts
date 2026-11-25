@@ -23,10 +23,13 @@ type CallControlPacket = {
 } & (
   | { kind: "request"; action: CallModerationAction }
   | { kind: "response"; result: "ok" | "failed" }
+  | { kind: "challenge"; nonce: string }
+  | { kind: "confirm"; nonce: string }
 );
 
+type CallControlRequest = Extract<CallControlPacket, { kind: "request" }>;
 const TIMEOUT_MS = 10_000;
-const MAX_EVENT_AGE_MS = 30_000;
+const DEDUP_WINDOW_MS = 30_000;
 
 export function callControlMember(
   userId: string,
@@ -99,6 +102,14 @@ function parsePacket(value: unknown): CallControlPacket | undefined {
   ) {
     return { ...packet, kind: "response", result: value.result };
   }
+  if (
+    (value.kind === "challenge" || value.kind === "confirm") &&
+    "nonce" in value &&
+    typeof value.nonce === "string" &&
+    value.nonce.length === 36
+  ) {
+    return { ...packet, kind: value.kind, nonce: value.nonce };
+  }
   return undefined;
 }
 
@@ -123,12 +134,19 @@ export function createCallModeration({
 }: CallControlOptions) {
   let pending:
     | {
-        packet: CallControlPacket;
+        packet: CallControlRequest;
+        expiresAt: number;
         finish: (error: CallModerationErrorCode | null) => void;
       }
     | undefined;
   let disposed = false;
-  const received = new Map<string, number>();
+  const received = new Map<
+    string,
+    {
+      receivedAt: number;
+      verification?: { request: CallControlRequest; nonce: string };
+    }
+  >();
 
   return {
     async request(
@@ -158,7 +176,7 @@ export function createCallModeration({
           clearTimeout(timer);
           resolve(error);
         };
-        pending = { packet, finish };
+        pending = { packet, expiresAt: performance.now() + TIMEOUT_MS, finish };
         void send({ [CALL_CONTROL_KEY]: packet }).catch(() => finish("failed"));
       });
     },
@@ -166,7 +184,7 @@ export function createCallModeration({
     async receive(
       content: unknown,
       sender: string,
-      eventTs: number,
+      requiresConfirmation: boolean,
     ): Promise<void> {
       const own = local();
       const packet = parsePacket(content);
@@ -176,25 +194,40 @@ export function createCallModeration({
         !packet ||
         sender !== packet.from.user_id ||
         !sameMember(packet.to, own) ||
-        sameMember(packet.from, own) ||
-        !Number.isSafeInteger(eventTs) ||
-        eventTs <= 0 ||
-        Math.abs(Date.now() - eventTs) > MAX_EVENT_AGE_MS
+        sameMember(packet.from, own)
       )
         return;
 
-      if (packet.kind === "response") {
+      const now = performance.now();
+      if (packet.kind === "response" || packet.kind === "challenge") {
         if (
-          pending?.packet.id === packet.id &&
-          sameMember(pending.packet.to, packet.from)
+          pending?.packet.id !== packet.id ||
+          now > pending.expiresAt ||
+          !sameMember(pending.packet.from, own) ||
+          !sameMember(pending.packet.to, packet.from)
         )
+          return;
+        if (packet.kind === "response") {
           pending.finish(packet.result === "ok" ? null : "failed");
+          return;
+        }
+        if (!members().some((member) => sameMember(member, packet.from)))
+          return;
+        void send({
+          [CALL_CONTROL_KEY]: {
+            id: packet.id,
+            from: own,
+            to: packet.from,
+            kind: "confirm",
+            nonce: packet.nonce,
+          },
+        }).catch(() => {});
         return;
       }
 
       if (!members().some((member) => sameMember(member, packet.from))) return;
-      for (const [key, ts] of received) {
-        if (Date.now() - ts > MAX_EVENT_AGE_MS) received.delete(key);
+      for (const [key, entry] of received) {
+        if (now - entry.receivedAt > DEDUP_WINDOW_MS) received.delete(key);
       }
       const key = JSON.stringify([
         packet.from.user_id,
@@ -202,34 +235,36 @@ export function createCallModeration({
         packet.from.joined_ts,
         packet.id,
       ]);
-      if (received.has(key)) return;
-      if (received.size >= 256) return;
-      received.set(key, eventTs);
-
-      const ok = packet.action === "remove" || (await mute());
-      const current = local();
-      if (disposed || !current || !sameMember(current, own)) return;
-      const response = send({
-        [CALL_CONTROL_KEY]: {
-          id: packet.id,
-          from: own,
-          to: packet.from,
-          kind: "response",
-          result: ok ? "ok" : "failed",
-        },
-      }).catch(() => {});
-      if (packet.action !== "remove") return;
-      // An embedded client can be destroyed as soon as it hangs up. Let the
-      // response reach its host first, but never block removal on the network.
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 2_000);
-        void response.then(() => {
-          clearTimeout(timer);
-          resolve();
+      const previous = received.get(key);
+      if (packet.kind === "confirm") {
+        if (
+          !previous?.verification ||
+          previous.verification.nonce !== packet.nonce ||
+          now - previous.receivedAt > TIMEOUT_MS ||
+          !sameMember(previous.verification.request.to, own)
+        )
+          return;
+        return applyRequest(previous.verification.request, own, key, now);
+      }
+      if (previous || received.size >= 256) return;
+      if (requiresConfirmation) {
+        const nonce = crypto.randomUUID();
+        received.set(key, {
+          receivedAt: now,
+          verification: { request: packet, nonce },
         });
-      });
-      const remaining = local();
-      if (!disposed && remaining && sameMember(remaining, own)) remove();
+        void send({
+          [CALL_CONTROL_KEY]: {
+            id: packet.id,
+            from: own,
+            to: packet.from,
+            kind: "challenge",
+            nonce,
+          },
+        }).catch(() => {});
+        return;
+      }
+      return applyRequest(packet, own, key, now);
     },
 
     dispose(): void {
@@ -238,4 +273,37 @@ export function createCallModeration({
       received.clear();
     },
   };
+
+  async function applyRequest(
+    packet: CallControlRequest,
+    own: CallControlMember,
+    key: string,
+    receivedAt: number,
+  ): Promise<void> {
+    received.set(key, { receivedAt });
+    const ok = packet.action === "remove" || (await mute());
+    const current = local();
+    if (disposed || !current || !sameMember(current, own)) return;
+    const response = send({
+      [CALL_CONTROL_KEY]: {
+        id: packet.id,
+        from: own,
+        to: packet.from,
+        kind: "response",
+        result: ok ? "ok" : "failed",
+      },
+    }).catch(() => {});
+    if (packet.action !== "remove") return;
+    // An embedded client can be destroyed as soon as it hangs up. Let the
+    // response reach its host first, but never block removal on the network.
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 2_000);
+      void response.then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    const remaining = local();
+    if (!disposed && remaining && sameMember(remaining, own)) remove();
+  }
 }

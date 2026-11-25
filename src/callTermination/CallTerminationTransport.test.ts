@@ -212,34 +212,69 @@ test("directed controls use no new widget capability and do not look like termin
     remove,
   });
   scope.onEnd(() => controls.dispose());
-  reader.moderation$.subscribe(({ content, sender, timestamp }) => {
-    void controls.receive(content, sender, timestamp);
+  reader.moderation$.subscribe(({ content, sender, requiresConfirmation }) => {
+    void controls.receive(content, sender, requiresConfirmation);
   });
-  const envelope = {
-    room_id: room.roomId,
-    event_id: "$web-mute:example.org",
-    origin_server_ts: Date.now(),
-    sender: remoteDevice.user_id,
-    type: CallTerminationEventType,
-    content: {
-      [CALL_CONTROL_KEY]: {
-        id: "directed-control",
-        kind: "request",
-        from: remoteDevice,
-        to: localDevice,
-        action: "mute",
-      },
+  let nextId = 0;
+  const fromPeer = async (content: IEvent["content"]): Promise<boolean> =>
+    await receive({
+      room_id: room.roomId,
+      event_id: `$directed-${++nextId}:example.org`,
+      origin_server_ts: 10_000,
+      sender: remoteDevice.user_id,
+      type: CallTerminationEventType,
+      content,
+    });
+  const peerControls = createCallModeration({
+    local: () => remoteDevice,
+    members: () => [localDevice, remoteDevice],
+    send: fromPeer,
+    mute: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
+    remove: () => {},
+  });
+  scope.onEnd(() => peerControls.dispose());
+  await fromPeer({
+    [CALL_CONTROL_KEY]: {
+      id: "old-request",
+      from: remoteDevice,
+      to: localDevice,
+      kind: "request",
+      action: "mute",
     },
-  };
-  expect(await receive(envelope)).toBe(true);
+  });
   await vi.waitFor(() => expect(sentEvents).toHaveLength(1));
+  expect(sentEvents[0].content?.[CALL_CONTROL_KEY]).toMatchObject({
+    id: "old-request",
+    kind: "challenge",
+  });
+  await peerControls.receive(
+    sentEvents[0].content?.[CALL_CONTROL_KEY],
+    localDevice.user_id,
+    true,
+  );
+  expect(nextId).toBe(1);
+  expect(mute).not.toHaveBeenCalled();
+
+  const incoming = peerControls.request(localDevice, "mute");
+  await vi.waitFor(() => expect(sentEvents).toHaveLength(2));
+  expect(mute).not.toHaveBeenCalled();
+  expect(sentEvents[1].content?.[CALL_CONTROL_KEY]).toMatchObject({
+    kind: "challenge",
+    nonce: expect.any(String),
+  });
+  await peerControls.receive(
+    sentEvents[1].content?.[CALL_CONTROL_KEY],
+    localDevice.user_id,
+    true,
+  );
+  await vi.waitFor(() => expect(sentEvents).toHaveLength(3));
   expect(mute).toHaveBeenCalledOnce();
   expect(remove).not.toHaveBeenCalled();
-  expect(sentEvents[0]).toMatchObject({
+  expect(sentEvents[2]).toMatchObject({
     type: CallTerminationEventType,
     content: {
       [CALL_CONTROL_KEY]: {
-        id: "directed-control",
+        id: expect.any(String),
         kind: "response",
         from: localDevice,
         to: remoteDevice,
@@ -247,24 +282,26 @@ test("directed controls use no new widget capability and do not look like termin
       },
     },
   });
+  await peerControls.receive(
+    sentEvents[2].content?.[CALL_CONTROL_KEY],
+    localDevice.user_id,
+    true,
+  );
+  expect(await incoming).toBeNull();
   expect(termination).not.toHaveBeenCalled();
   expect(reaction).toHaveBeenCalledExactlyOnceWith({});
 
   const outbound = controls.request(remoteDevice, "remove");
-  await vi.waitFor(() => expect(sentEvents).toHaveLength(2));
-  const content = sentEvents[1].content?.[CALL_CONTROL_KEY] as { id: string };
+  await vi.waitFor(() => expect(sentEvents).toHaveLength(4));
+  const content = sentEvents[3].content?.[CALL_CONTROL_KEY] as { id: string };
   expect(
-    await receive({
-      ...envelope,
-      event_id: "$web-response:example.org",
-      content: {
-        [CALL_CONTROL_KEY]: {
-          id: content.id,
-          kind: "response",
-          from: remoteDevice,
-          to: localDevice,
-          result: "ok",
-        },
+    await fromPeer({
+      [CALL_CONTROL_KEY]: {
+        id: content.id,
+        kind: "response",
+        from: remoteDevice,
+        to: localDevice,
+        result: "ok",
       },
     }),
   ).toBe(true);

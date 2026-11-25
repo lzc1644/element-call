@@ -891,9 +891,11 @@ export function createCallViewModel$(
     },
     remove: () => userHangup$.next(),
   });
-  moderation$.pipe(scope.bind()).subscribe(({ content, sender, timestamp }) => {
-    void controls.receive(content, sender, timestamp);
-  });
+  moderation$
+    .pipe(scope.bind())
+    .subscribe(({ content, sender, requiresConfirmation }) => {
+      void controls.receive(content, sender, requiresConfirmation);
+    });
 
   function moderateParticipant(
     target: CallControlMember,

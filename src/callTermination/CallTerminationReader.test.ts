@@ -31,6 +31,7 @@ import {
 } from "../utils/test";
 import { BehaviorSubject } from "rxjs";
 import { CallTerminationReader } from "./CallTerminationReader";
+import { CALL_CONTROL_KEY } from "./CallModeration";
 import { CallTerminationEventType, ElementCallTerminateEventType } from ".";
 
 function emitTimeline(
@@ -49,6 +50,60 @@ function emitTimeline(
     } as IRoomTimelineData,
   );
 }
+
+test.each([
+  { serverTs: 1_000, age: 500, decryptWait: 0, admitted: true },
+  { serverTs: 2_000_000, age: 500, decryptWait: 0, admitted: true },
+  { serverTs: 1_000, age: 30_001, decryptWait: 0, admitted: false },
+  { serverTs: 1_000, age: 28_000, decryptWait: 3_000, admitted: false },
+])(
+  "times moderation by server age plus decryption wait: %j",
+  ({ serverTs, age, decryptWait, admitted }) => {
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
+    try {
+      vi.setSystemTime(500_000);
+      const { rtcSession } = getBasicRTCSession([local, alice]);
+      const reader = new CallTerminationReader(
+        testScope(),
+        rtcSession.asMockedSession(),
+        rtcSession.room.client,
+      );
+      const onControl = vi.fn();
+      reader.moderation$.subscribe(onControl);
+      const content = { [CALL_CONTROL_KEY]: { id: "directed" } };
+      const event = new MatrixEvent({
+        room_id: rtcSession.room.roomId,
+        event_id: "$moderation:example.org",
+        sender: alice.userId,
+        type: decryptWait ? "m.room.encrypted" : CallTerminationEventType,
+        origin_server_ts: serverTs,
+        content: decryptWait ? { algorithm: "m.megolm.v1.aes-sha2" } : content,
+        unsigned: { age },
+      });
+      emitTimeline(rtcSession, event, { liveEvent: false });
+      expect(onControl).not.toHaveBeenCalled();
+      emitTimeline(rtcSession, event);
+      if (decryptWait) {
+        expect(onControl).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(decryptWait);
+        event.event.type = CallTerminationEventType;
+        event.event.content = content;
+        rtcSession.room.client.emit(MatrixEventEvent.Decrypted, event);
+      }
+      if (!admitted) {
+        expect(onControl).not.toHaveBeenCalled();
+        return;
+      }
+      expect(onControl).toHaveBeenCalledExactlyOnceWith({
+        content: content[CALL_CONTROL_KEY],
+        sender: alice.userId,
+        requiresConfirmation: false,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 describe.each([CallTerminationEventType, ElementCallTerminateEventType])(
   "CallTerminationReader (%s transport)",
