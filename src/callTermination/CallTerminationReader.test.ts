@@ -55,6 +55,7 @@ test.each([
   { serverTs: 1_000, age: 500, decryptWait: 0, admitted: true },
   { serverTs: 2_000_000, age: 500, decryptWait: 0, admitted: true },
   { serverTs: 1_000, age: 30_001, decryptWait: 0, admitted: false },
+  { serverTs: 1_000, age: 28_000, decryptWait: 1_000, admitted: true },
   { serverTs: 1_000, age: 28_000, decryptWait: 3_000, admitted: false },
 ])(
   "times moderation by server age plus decryption wait: %j",
