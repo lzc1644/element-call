@@ -3,7 +3,8 @@
     "user_menu": "User menu"
   },
   "action": {
-    "blur_background": "Blur background",
+    "add_background_image": "Add image",
+    "adjust_view": "Adjust view",
     "close": "Close",
     "copy_link": "Copy link",
     "edit": "Edit",
@@ -27,6 +28,13 @@
     "upload_file": "Upload file"
   },
   "analytics_notice": "By participating in this beta, you consent to the collection of anonymous data, which we use to improve the product. You can find more information about which data we track in our <2>Privacy Policy</2> and our <6>Cookie Policy</6>.",
+  "background_effects": {
+    "blur": "Blur",
+    "none": "None",
+    "numbered": "Background {{n}}",
+    "slow": "Background effects run slowly on this platform, which may cause your video to stutter.",
+    "unavailable": "Background effects are not supported on this platform."
+  },
   "call_ended_view": {
     "create_account_button": "Create account",
     "create_account_prompt": "<0>Why not finish by setting up a password to keep your account?</0><1>You'll be able to keep your name and set an avatar for use on future calls</1>",
@@ -48,6 +56,7 @@
     "encrypted": "Encrypted",
     "home": "Home",
     "loading": "Loading…",
+    "more_info": "More info",
     "next": "Next",
     "options": "Options",
     "password": "Password",
@@ -70,14 +79,14 @@
       "label": "Custom transport JSON",
       "reset": "Reset overwrite",
       "save": "Save",
-      "saving": "Saving..."
+      "saving": "Saving…"
     },
     "debug_tile_layout_label": "Debug tile layout",
     "device_id": "Device ID: {{id}}",
     "duplicate_tiles_label": "Number of additional tile copies per participant",
     "environment_variables": "Environment variables",
     "hostname": "Hostname: {{hostname}}",
-    "livekit_server_info": "LiveKit Server Info",
+    "livekit_server_info": "LiveKit server info",
     "livekit_sfu": "LiveKit SFU: {{url}}",
     "matrix_id": "Matrix ID: {{id}}",
     "matrixRTCMode": {
@@ -86,18 +95,23 @@
         "label": "Compatibility: state events & multi SFU"
       },
       "Matrix_2_0": {
-        "description": "Compatible only with homservers supporting sticky events and all EC clients v0.17.0 or later",
+        "description": "Compatible only with homeservers supporting sticky events and all EC clients v0.17.0 or later",
         "label": "Matrix 2.0: sticky events & multi SFU"
       },
       "title": "MatrixRTC mode"
     },
     "mute_all_audio": "Mute all audio (participants, reactions, join sounds)",
     "show_connection_stats": "Show connection statistics",
+    "throw_error_button": "Throw test error",
     "url_params": "URL parameters"
   },
   "disconnected_banner": "Connectivity to the server has been lost.",
   "end_call_menu_label": "End call options",
   "error": {
+    "background_animated": "Animated images cannot be used as a background",
+    "background_not_an_image": "That file is not a supported image",
+    "background_not_kept": "That background could not be saved",
+    "background_undecodable": "That image could not be opened",
     "call_is_not_supported": "Call is not supported",
     "call_not_found": "Call not found",
     "call_not_found_description": "<0>That link doesn't appear to belong to any existing call. Check that you have the right link, or <2>create a new one</2>.</0>",
@@ -109,23 +123,21 @@
     "generic": "Something went wrong",
     "generic_description": "Submitting debug logs will help us track down the problem.",
     "insufficient_capacity": "Insufficient capacity",
-    "insufficient_capacity_description": "The server has reached its maximum capacity and you cannot join the call at this time. Try again later, or contact your server admin if the problem persists.",
+    "insufficient_capacity_description": "The server has reached its maximum capacity and you cannot join the call at this time. Try again later, or contact your account provider if the problem persists.",
     "livekit_connection_error": "Failed to connect to Livekit server",
     "livekit_connection_error_description": "An error occurred while connecting to the Livekit server (<1>Reason:</1> <2>{{ reason }}</2>).",
-    "matrix_rtc_transport_missing": "The server is not configured to work with {{brand}} and no other call participant provides a usable transport. Please contact your server admin (Domain: {{domain}}, Error Code: {{ errorCode }}).",
-    "membership_manager": "Membership Manager Error",
-    "membership_manager_description": "The Membership Manager had to shut down. This is caused by many consecutive failed network requests.",
+    "matrix_rtc_transport_missing": "The server is not configured to work with {{brand}} and no other call participant provides a usable transport. Please contact your account provider (Domain: {{domain}}, Error Code: {{ errorCode }}).",
     "no_matrix_2_authorization_service": "The authorization service for your media server (SFU) is out of date.",
     "open_elsewhere": "Opened in another tab",
     "open_elsewhere_description": "{{brand}} has been opened in another tab. If that doesn't sound right, try reloading the page.",
     "peer_connection_timeout": "Connection timeout",
-    "peer_connection_timeout_description": "Connection to the media server timed out. Try switching to a different network or disabling your VPN. If the problem persists, see our <0>troubleshooting guide</0> or contact your server administrator.",
+    "peer_connection_timeout_description": "Connection to the media server timed out. Try switching to a different network or disabling your VPN. If the problem persists, see our <0>troubleshooting guide</0> or contact your account provider.",
     "room_creation_restricted": "Failed to create call",
-    "room_creation_restricted_description": "Call creation might be restricted to authorized users only. Try again later, or contact your server admin if the problem persists.",
+    "room_creation_restricted_description": "Call creation might be restricted to authorized users only. Try again later, or contact your account provider if the problem persists.",
     "screen_share_failed": "Could not start screen sharing",
     "sticky_events_required": "Homeserver does not support Matrix 2.0 calls",
     "sticky_events_required_description": "This deployment is configured to use Matrix 2.0 call mode, but the homeserver does not advertise support for sticky events (MSC4354). Ask your server admin to upgrade, or switch the deployment to a compatible mode.",
-    "unexpected_ec_error": "An unexpected error occurred (<0>Error Code:</0> <1>{{ errorCode }}</1>). Please contact your server admin."
+    "unexpected_ec_error": "An unexpected error occurred (<0>Error Code:</0> <1>{{ errorCode }}</1>). Please contact your account provider."
   },
   "group_call_loader": {
     "banned_body": "You have been banned from the room.",
@@ -137,9 +149,8 @@
     "reason": "Reason: {{reason}}"
   },
   "handset": {
-    "overlay_back_button": "Back to Speaker Mode",
-    "overlay_description": "Only works while using app",
-    "overlay_title": "Handset Mode"
+    "overlay_back_button": "Back to speaker mode",
+    "overlay_title": "Handset mode"
   },
   "hangup_button_label": "End call",
   "header_label": "Element Call Home",
@@ -159,7 +170,6 @@
   },
   "layout_grid_label": "Grid",
   "layout_spotlight_label": "Spotlight",
-  "layout_switch_label": "Layout",
   "leave_call_button": "Leave call",
   "lobby": {
     "ask_to_join": "Request to join call",
@@ -168,7 +178,7 @@
     "leave_button": "Back to recents",
     "waiting_for_invite": "Request sent! Waiting for permission to join…"
   },
-  "log_in": "Log In",
+  "log_in": "Log in",
   "logging_in": "Logging in…",
   "login_auth_links": "<0>Create an account</0> Or <2>Access as a guest</2>",
   "login_auth_links_prompt": "Not registered yet?",
@@ -209,6 +219,16 @@
   "room_auth_view_continue_button": "Continue",
   "room_auth_view_ssla_caption": "By clicking \"Join call now\", you agree to our <2>Software and Services License Agreement (SSLA)</2>",
   "screenshare_button_label": "Share screen",
+  "service_interruptions": {
+    "description": "Some services are temporarily unavailable:",
+    "encryption_keys": "Encryption keys",
+    "local_media": "Your audio and video",
+    "reactions": "Emoji reactions",
+    "remote_media_one": "Other person's audio and video",
+    "remote_media_other": "Other people's audio and video",
+    "screen_sharing": "Screen sharing",
+    "title": "Service interruptions"
+  },
   "settings": {
     "advanced_camera_description": "Configure resolution, framerate, bitrate, and codec for camera video. Changes apply on next call join.",
     "advanced_camera_label": "Advanced camera settings",
@@ -223,6 +243,7 @@
     "auto_gain_control_label": "Automatic gain control",
     "background_blur_header": "Background",
     "background_blur_label": "Blur the background of the video",
+    "background_effects_header": "Background effects",
     "bitrate_label": "Bitrate",
     "blur_not_supported_by_browser": "(Background blur is not supported by this device.)",
     "camera_header": "Camera quality",
@@ -263,7 +284,7 @@
       "reactions_play_sound_label": "Play reaction sounds",
       "reactions_show_description": "Show an animation when anyone sends a reaction.",
       "reactions_show_label": "Show reactions",
-      "show_hand_raised_timer_description": "Show a timer when a participant raises their hand",
+      "show_hand_raised_timer_description": "Show a timer when a participant raises their hand.",
       "show_hand_raised_timer_label": "Show hand raise duration"
     },
     "resolution_label": "Resolution",
@@ -285,7 +306,7 @@
   "terminate_call_retry": "Retry",
   "terminate_call_sending": "Sending end notification…",
   "unauthenticated_view_body": "Not registered yet? <2>Create an account</2>",
-  "unauthenticated_view_login_button": "Login to your account",
+  "unauthenticated_view_login_button": "Log in to your account",
   "unauthenticated_view_ssla_caption": "By clicking \"Go\", you agree to our <2>Software and Services License Agreement (SSLA)</2>",
   "unmute_microphone_button_label": "Unmute microphone",
   "version": "{{productName}} version: {{version}}",
@@ -293,7 +314,7 @@
     "always_show": "Always show",
     "call_ended": "Call ended",
     "calling": "Calling…",
-    "camera_starting": "Video loading...",
+    "camera_starting": "Video loading…",
     "close_microphone": "Turn off microphone",
     "collapse": "Collapse",
     "expand": "Expand",
@@ -307,6 +328,6 @@
     "remove_from_call_confirm": "Remove {{name}} from this call?",
     "screen_share_volume": "Screen share volume",
     "volume": "Volume",
-    "waiting_for_media": "Waiting for media..."
+    "waiting_for_media": "Waiting for media…"
   }
 }

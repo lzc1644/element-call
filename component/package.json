@@ -34,15 +34,15 @@
     "./style.css": "./dist/element-call.css"
   },
   "sideEffects": [
-    "*.css"
+    "*.css",
+    "./guestJsSdk.ts"
   ],
   "scripts": {
     "prepare": "cd .. && pnpm install --frozen-lockfile && pnpm build:component"
   },
   "peerDependencies": {
     "@vector-im/compound-design-tokens": "^11.0.0",
-    "@vector-im/compound-web": "^10.3.1",
-    "matrix-js-sdk": "*",
+    "@vector-im/compound-web": "^10.5.0",
     "react": "^19",
     "react-dom": "^19"
   }

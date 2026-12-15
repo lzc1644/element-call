@@ -6,15 +6,15 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { type CallControlMember } from "../../callTermination/CallModeration";
 import {
   type Behavior,
   type ObservableScope,
   trackBySource$,
 } from "@element-hq/matrixrtc-sdk";
-import { combineLatest, map, of, switchMap } from "rxjs";
 import { logger } from "matrix-js-sdk/lib/logger";
+import { combineLatest, map, of, switchMap } from "rxjs";
 
+import { type CallControlMember } from "../../callTermination/CallModeration";
 import { createVolumeControls, type VolumeControls } from "../VolumeControls";
 import {
   type BaseUserMediaInputs,

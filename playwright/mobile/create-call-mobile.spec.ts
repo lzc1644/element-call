@@ -59,9 +59,7 @@ mobileTest(
     // ========
     // ACT: The other user use the invite link to join the call as a guest
     // ========
-    const guestInviteeContext = await browser.newContext({
-      reducedMotion: "reduce",
-    });
+    const guestInviteeContext = await browser.newContext();
     const guestPage = await guestInviteeContext.newPage();
     await guestPage.goto(inviteLink + "&controlledAudioDevices=true");
 
@@ -134,10 +132,10 @@ mobileTest(
     await guestPage.locator("#root").press("Escape");
 
     await expect(
-      guestPage.getByRole("heading", { name: "Handset Mode" }),
+      guestPage.getByRole("heading", { name: "Handset mode" }),
     ).toBeVisible();
     await expect(
-      guestPage.getByRole("button", { name: "Back to Speaker Mode" }),
+      guestPage.getByRole("button", { name: "Back to speaker mode" }),
     ).toBeVisible();
 
     // Should auto-mute the video when earpiece is selected

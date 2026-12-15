@@ -6,13 +6,10 @@ Please see LICENSE in the repository root for full details.
 */
 
 import {
-  useState,
-  useEffect,
-  useRef,
-  useCallback,
-  type ComponentType,
-  type SVGAttributes,
-} from "react";
+  AdminIcon,
+  CloseIcon,
+  EndCallIcon,
+} from "@vector-im/compound-design-tokens/assets/web/icons";
 import {
   JoinRule,
   EventType,
@@ -27,17 +24,21 @@ import {
 } from "matrix-js-sdk";
 import { logger } from "matrix-js-sdk/lib/logger";
 import { type MatrixRTCSession } from "matrix-js-sdk/lib/matrixrtc";
-import { useTranslation } from "react-i18next";
 import {
-  AdminIcon,
-  CloseIcon,
-  EndCallIcon,
-} from "@vector-im/compound-design-tokens/assets/web/icons";
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  type ComponentType,
+  type SVGAttributes,
+} from "react";
+import { useTranslation } from "react-i18next";
 
 import { useUrlParams } from "../UrlParams";
 
 export type GroupCallLoaded = {
   kind: "loaded";
+  room: Room;
   rtcSession: MatrixRTCSession;
 };
 
@@ -324,16 +325,20 @@ export const useLoadGroupCall = (
       );
       await client.waitUntilRoomReadyForGroupCalls(room.roomId);
       logger.info(`${roomIdOrAlias}, is ready for group calls`);
-      return room;
+      // `joinRoom` hands back a detached room when the sync has not brought the
+      // room in yet; only  the client's own copy is kept up to date
+      return client.getRoom(room.roomId) ?? room;
     };
 
-    const fetchOrCreateGroupCall = async (): Promise<MatrixRTCSession> => {
+    const fetchOrCreateGroupCall = async (): Promise<
+      Pick<GroupCallLoaded, "room" | "rtcSession">
+    > => {
       const room = await fetchOrCreateRoom();
       activeRoom.current = room;
       logger.debug(`Fetched / joined room ${roomIdOrAlias}`);
 
       const rtcSession = client.matrixRTC.getRoomSession(room);
-      return rtcSession;
+      return { room, rtcSession };
     };
 
     const waitForClientSyncing = async (): Promise<void> => {
@@ -367,7 +372,9 @@ export const useLoadGroupCall = (
       logger.log("Start loading group call");
       waitForClientSyncing()
         .then(fetchOrCreateGroupCall)
-        .then((rtcSession) => setState({ kind: "loaded", rtcSession }))
+        .then(({ room, rtcSession }) =>
+          setState({ kind: "loaded", room, rtcSession }),
+        )
         .then(observeMyMembership)
         .catch((error) => setState({ kind: "failed", error }));
     }

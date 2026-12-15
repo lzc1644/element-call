@@ -7,11 +7,11 @@ Please see LICENSE in the repository root for full details.
 
 import { type ReactNode } from "react";
 
-import { type CallLayout } from "./CallLayout";
 import { type SpotlightLandscapeLayout as SpotlightLandscapeLayoutModel } from "../state/layout-types.ts";
-import styles from "./SpotlightLandscapeLayout.module.css";
-import { useUpdateLayout, useVisibleTiles } from "./Grid";
 import { useBehavior } from "../useBehavior";
+import { type CallLayout } from "./CallLayout";
+import { useUpdateLayout, useVisibleTiles } from "./Grid";
+import styles from "./SpotlightLandscapeLayout.module.css";
 
 /**
  * An implementation of the "spotlight landscape" layout, in which the spotlight

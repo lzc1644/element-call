@@ -6,26 +6,34 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { type FC, useEffect, useState, type ReactNode, useRef } from "react";
+import { UnknownSolidIcon } from "@vector-im/compound-design-tokens/assets/web/icons";
 import { type MatrixError } from "matrix-js-sdk";
 import { logger } from "matrix-js-sdk/lib/logger";
+import {
+  type FC,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+  useRef,
+} from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { UnknownSolidIcon } from "@vector-im/compound-design-tokens/assets/web/icons";
 
-import { useClientLegacy } from "../ClientContext";
-import { ErrorPage, FullScreenView, LoadingPage } from "../FullScreenView";
-import { RoomAuthView } from "./RoomAuthView";
-import { CallView } from "./CallView";
-import { useRoomIdentifier, useUrlParams } from "../UrlParams";
 import { useRegisterPasswordlessUser } from "../auth/useRegisterPasswordlessUser";
+import { Link } from "../button/Link";
+import { createCallMatrixBackend } from "../CallMatrixBackend";
+import { useClientLegacy } from "../ClientContext";
+import { ErrorView } from "../ErrorView";
+import { ErrorPage, FullScreenView, LoadingPage } from "../FullScreenView";
 import { HomePage } from "../home/HomePage";
-import { CallTerminatedMessage, useLoadGroupCall } from "./useLoadGroupCall";
-import { KnockLobbyView } from "./KnockLobbyView";
 import { useProfile } from "../profile/useProfile";
 import { useOptInAnalytics } from "../settings/settings";
-import { Link } from "../button/Link";
-import { ErrorView } from "../ErrorView";
+import { useRoomIdentifier, useUrlParams } from "../UrlParams";
 import { usePageTitle } from "../usePageTitle";
+import { CallView } from "./CallView";
+import { KnockLobbyView } from "./KnockLobbyView";
+import { RoomAuthView } from "./RoomAuthView";
+import { CallTerminatedMessage, useLoadGroupCall } from "./useLoadGroupCall";
 import { useRoomName } from "./useRoomName";
 
 export const RoomPage: FC = (): ReactNode => {
@@ -51,9 +59,14 @@ export const RoomPage: FC = (): ReactNode => {
   // The page title is the page's to set, not the call's: a host embedding the
   // call has a title of its own. So it is set here, for whichever room we have
   // got as far as knowing about.
-  const roomName = useRoomName(
-    groupCallState.kind === "loaded" ? groupCallState.rtcSession.room : null,
+  const loadedRoom =
+    groupCallState.kind === "loaded" ? groupCallState.room : null;
+  const backend = useMemo(
+    () =>
+      client && loadedRoom ? createCallMatrixBackend(client, loadedRoom) : null,
+    [client, loadedRoom],
   );
+  const roomName = useRoomName(loadedRoom);
   usePageTitle(
     roomName ??
       (groupCallState.kind === "canKnock" ||
@@ -90,6 +103,18 @@ export const RoomPage: FC = (): ReactNode => {
     if (optInAnalytics === null && setOptInAnalytics) setOptInAnalytics(true);
   }, [optInAnalytics, setOptInAnalytics]);
 
+  useEffect(() => {
+    // Sanity check the room object
+    if (
+      client &&
+      loadedRoom !== null &&
+      client.getRoom(loadedRoom.roomId) !== loadedRoom
+    )
+      logger.warn(
+        `We've ended up with multiple rooms for the same ID (${loadedRoom.roomId}). This indicates a bug in the group call loading code, and may lead to incomplete room state.`,
+      );
+  }, [client, loadedRoom]);
+
   const wasInWaitForInviteState = useRef<boolean>(false);
 
   useEffect(() => {
@@ -103,7 +128,7 @@ export const RoomPage: FC = (): ReactNode => {
       case "loaded":
         return (
           <CallView
-            client={client!}
+            backend={backend!}
             rtcSession={groupCallState.rtcSession}
             isPasswordlessUser={passwordlessUser}
             confineToRoom={confineToRoom}

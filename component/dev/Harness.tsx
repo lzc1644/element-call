@@ -5,6 +5,8 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import { type MatrixClient } from "matrix-js-sdk";
+import { logger } from "matrix-js-sdk/lib/logger";
 import {
   type FC,
   type FormEvent,
@@ -14,8 +16,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { type MatrixClient } from "matrix-js-sdk";
-import { logger } from "matrix-js-sdk/lib/logger";
 
 import {
   ElementCall,
@@ -23,8 +23,8 @@ import {
   supportedLanguages,
 } from "../index";
 import { createDevHostBridge } from "./DevHostBridge";
-import { createSession, joinRoom } from "./session";
 import styles from "./Harness.module.css";
+import { createSession, joinRoom } from "./session";
 
 interface Credentials {
   homeserver: string;
@@ -99,6 +99,7 @@ const Pane: FC<{
   log: (pane: string, message: string) => void;
 }> = ({ session, roomId, theme, language, log }): ReactNode => {
   const [mounted, setMounted] = useState(true);
+  const room = session.client.getRoom(roomId);
 
   const bridge = useMemo(
     () =>
@@ -159,11 +160,12 @@ const Pane: FC<{
       {/* Resizable, because how Element Call copes with the size it is given is
       one of the things we cannot find out from the standalone app */}
       <div className={styles.paneCall} data-testid="call-container">
-        {mounted && (
+        {mounted && room === null && <p>This client does not know {roomId}</p>}
+        {mounted && room !== null && (
           <ElementCall
             ref={handle}
             client={session.client}
-            roomId={roomId}
+            room={room}
             hostBridge={bridge}
             theme={theme}
             language={language}

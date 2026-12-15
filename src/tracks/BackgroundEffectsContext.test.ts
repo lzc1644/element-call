@@ -5,22 +5,24 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { act, createElement, type FC } from "react";
 import { render } from "@testing-library/react";
+import { act, createElement, type FC } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { backgroundEffect } from "../settings/settings";
+import {
+  type BackgroundEffects,
+  type BackgroundEffectsState,
+} from "../state/BackgroundEffects";
+import { flushPromises, testScope } from "../utils/test";
 import {
   BackgroundEffectsProvider,
   useBackgroundEffects,
   createAppBackgroundEffects,
 } from "./BackgroundEffectsContext";
-import {
-  type BackgroundEffects,
-  type BackgroundEffectsState,
-} from "../state/BackgroundEffects";
-import { backgroundEffect } from "../settings/settings";
-import { flushPromises, testScope } from "../utils/test";
+import { type AddedBackground } from "./backgroundImages";
 
+const sdkSupportMock = vi.hoisted(() => vi.fn(() => true));
 const pipelines = vi.hoisted(() => ({
   built: 0,
   destroyed: 0,
@@ -41,12 +43,21 @@ vi.mock("@livekit/track-processors", () => ({
       return Promise.resolve();
     });
   }),
-  supportsBackgroundProcessors: (): boolean => true,
+  supportsBackgroundProcessors: (): boolean => sdkSupportMock(),
 }));
 const platformMock = vi.hoisted(() => ({ platform: "desktop" }));
 vi.mock("../Platform", () => platformMock);
+vi.mock("./backgroundImages", async () => {
+  const { BehaviorSubject } = await import("rxjs");
+  return {
+    addedBackgrounds: {
+      added$: new BehaviorSubject<AddedBackground[] | undefined>(undefined),
+    },
+  };
+});
 vi.mock("./BackgroundEffectTransformer", () => ({
-  BackgroundEffectTransformer: vi.fn(),
+  BackgroundEffectTransformer: vi.fn(function () {}),
+  canSegment: async (): Promise<boolean> => Promise.resolve(true),
 }));
 
 describe("BackgroundEffectsProvider", () => {
@@ -77,6 +88,7 @@ describe("BackgroundEffectsProvider", () => {
     pipelines.destroyed = 0;
     pipelines.switches = [];
     platformMock.platform = "desktop";
+    sdkSupportMock.mockReturnValue(true);
     backgroundEffect.setValue("none");
   });
   afterEach(() => backgroundEffect.setValue("none"));
@@ -93,13 +105,13 @@ describe("BackgroundEffectsProvider", () => {
     expect(latest().processor).toBeDefined();
   });
 
-  it("does not run on a phone, even where its browser could", async () => {
+  it("runs on a phone whose browser can run it", async () => {
     platformMock.platform = "ios";
     render(surface());
     await blur(true);
 
-    expect(latest().supported).toBe(false);
-    expect(latest().processor).toBeUndefined();
+    expect(latest().supported).toBe(true);
+    expect(latest().processor).toBeDefined();
   });
 
   it("switches to an effect chosen while the camera is off", async () => {

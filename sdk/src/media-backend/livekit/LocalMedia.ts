@@ -25,6 +25,8 @@ import {
   switchMap,
 } from "rxjs";
 
+import { type EncryptionSystem } from "../../encryption";
+import { FailToStartLivekitConnection, toMatrixRTCError } from "../../errors";
 import {
   type LocalAudioMediaTrack,
   type LocalMedia,
@@ -32,31 +34,27 @@ import {
   type MediaSource,
   type PublishRequest,
 } from "../../media-api";
-import { type EncryptionSystem } from "../../encryption";
-import { FailToStartLivekitConnection, toMatrixRTCError } from "../../errors";
 import { type Behavior } from "../../reactive/Behavior";
 import {
   type Epoch,
   type ObservableScope,
 } from "../../reactive/ObservableScope";
 import { type LocalMediaBackend, MediaConnectionState } from "../api";
-import { type TransportLocator } from "./auth";
 import { type Connection } from "./Connection";
 import { type ConnectionMap } from "./ConnectionMap";
+import { toMediaConnectionState } from "./connectionState";
+import { livekitSources } from "./LivekitMediaTrack";
 import {
   createLocalLivekitMemberMedia,
   type ParticipantSource,
   participantSourcesEqual,
 } from "./LivekitMemberMedia";
-import { livekitSources } from "./LivekitMediaTrack";
 import { type DesiredMedia, Publisher } from "./Publisher";
-import { toMediaConnectionState } from "./connectionState";
 
 interface Props {
   scope: ObservableScope;
+  /** Holds the connection we publish on once the local transport is known. */
   connectionMap$: Behavior<Epoch<ConnectionMap>>;
-  /** The transport we publish on; null until the session has found it. */
-  localTransport$: Behavior<TransportLocator | null>;
   publish: PublishRequest[];
   /** Tracks the host captured ahead of the join; the publisher takes them over. */
   media?: LocalMedia;
@@ -80,7 +78,6 @@ export interface LivekitLocalMedia extends LocalMediaBackend {
 export function createLivekitLocalMedia({
   scope,
   connectionMap$,
-  localTransport$,
   publish: initialRequests,
   media,
   audioOutputDeviceId$,
@@ -90,10 +87,8 @@ export function createLivekitLocalMedia({
   const logger = parentLogger.getChild("[LocalMedia]");
 
   const connection$ = scope.behavior(
-    combineLatest(
-      [connectionMap$, localTransport$],
-      ({ value: connections }, transport) =>
-        transport && connections.getConnectionForTransport(transport),
+    connectionMap$.pipe(
+      map(({ value: connections }) => connections.getPublisherConnection()),
     ),
   );
 

@@ -5,49 +5,51 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { type FC, useCallback, useState, type JSX, useEffect } from "react";
-import { useTranslation } from "react-i18next";
-import { type MatrixClient } from "matrix-js-sdk";
-import { Button } from "@vector-im/compound-web";
-import classNames from "classnames";
-import { logger } from "matrix-js-sdk/lib/logger";
 import {
   constant,
   type LocalMedia,
   type LocalVideoMediaTrack,
 } from "@element-hq/matrixrtc-sdk";
-import { map } from "rxjs";
+import { Button } from "@vector-im/compound-web";
+import classNames from "classnames";
+import { logger } from "matrix-js-sdk/lib/logger";
+import { type FC, useCallback, useState, type JSX, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 
-import inCallStyles from "./InCallView.module.css";
-import styles from "./LobbyView.module.css";
-import { Header, LeftNav, RightNav, RoomHeaderInfo } from "../Header";
-import { type MatrixInfo, VideoPreview } from "./VideoPreview";
-import { type MuteStates } from "../state/MuteStates";
+import { useAppBarPrimaryButtonIconKind } from "../AppBar";
 import { InviteButton } from "../button/InviteButton";
-import { SettingsModal, defaultSettingsTab } from "../settings/SettingsModal";
-import { useRootSizeMatches } from "../useRootSize";
-import { E2eeType } from "../e2ee/e2eeType";
 import { LeaveToHomeLink } from "../button/LeaveToHomeLink";
+import { CallFooter, type FooterSnapshot } from "../components/CallFooter";
+import { createLobbyFooterViewModel } from "../components/CallFooterViewModel";
+import { E2eeType } from "../e2ee/e2eeType";
+import { Header, LeftNav, RightNav, RoomHeaderInfo } from "../Header";
 import { useLeaveToHome } from "../LeaveToHomeContext";
 import { useMediaDevices } from "../MediaDevicesContext";
-import { ObservableScope } from "../state/ObservableScope";
-import { useBackgroundEffectsState$ } from "../tracks/BackgroundEffectsContext";
-import { useBehavior } from "../useBehavior";
-import { CallFooter, type FooterSnapshot } from "../components/CallFooter";
-import { useCallViewKeyboardShortcuts } from "../useCallViewKeyboardShortcuts";
-import { createLobbyFooterViewModel } from "../components/CallFooterViewModel";
-import { type ViewModel } from "../state/ViewModel";
-import { useAppBarPrimaryButtonIconKind } from "../AppBar";
+import {
+  SettingsModal,
+  type SettingsClientParts,
+  defaultSettingsTab,
+} from "../settings/SettingsModal";
 import {
   createLobbyMediaViewModel,
   type LobbyMediaViewModel,
 } from "../state/LobbyMediaViewModel";
+import { type MuteStates } from "../state/MuteStates";
+import { ObservableScope } from "../state/ObservableScope";
+import { type ViewModel } from "../state/ViewModel";
+import { useBackgroundEffectsState$ } from "../tracks/BackgroundEffectsContext";
+import { useBehavior } from "../useBehavior";
+import { useCallViewKeyboardShortcuts } from "../useCallViewKeyboardShortcuts";
+import { useRootSizeMatches } from "../useRootSize";
 import { captureSettings } from "./InCallView";
+import inCallStyles from "./InCallView.module.css";
+import styles from "./LobbyView.module.css";
+import { type MatrixInfo, VideoPreview } from "./VideoPreview";
 
 const noVideoTrack = constant<LocalVideoMediaTrack | null>(null);
 
 interface Props {
-  client: MatrixClient;
+  client: SettingsClientParts;
   matrixInfo: MatrixInfo;
   /** The media to open the devices on; the join takes it over. */
   media: LocalMedia;
@@ -134,9 +136,7 @@ export const LobbyView: FC<Props> = ({
         muteStates,
         devices,
         captureSettings(),
-        mediaScope.behavior(
-          backgroundEffectsState$.pipe(map((state) => state.processor)),
-        ),
+        backgroundEffectsState$,
       ),
     );
     return (): void => {
@@ -158,12 +158,15 @@ export const LobbyView: FC<Props> = ({
     null,
   );
   useEffect(() => {
+    if (mediaVm === null) return;
     const footerScope = new ObservableScope();
     setFooterVm(
       createLobbyFooterViewModel(
         footerScope,
         muteStates,
         devices,
+        backgroundEffectsState$,
+        mediaVm.videoTrack$,
         openSettings,
         hangup,
         false,
@@ -172,7 +175,14 @@ export const LobbyView: FC<Props> = ({
     return (): void => {
       footerScope.end();
     };
-  }, [devices, hangup, muteStates, openSettings]);
+  }, [
+    devices,
+    backgroundEffectsState$,
+    hangup,
+    mediaVm,
+    muteStates,
+    openSettings,
+  ]);
 
   // TODO: Unify this component with InCallView, so we can get slick joining
   // animations and don't have to feel bad about reusing its CSS

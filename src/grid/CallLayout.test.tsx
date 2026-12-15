@@ -6,26 +6,26 @@ Please see LICENSE in the repository root for full details.
 */
 
 import { act, render } from "@testing-library/react";
-import { afterAll, expect, test, vi } from "vitest";
 import { BehaviorSubject } from "rxjs";
+import { afterAll, expect, test, vi } from "vitest";
 
-import { arrangeTiles, type CallLayout } from "./CallLayout";
-import { makeGridLayout } from "./GridLayout";
-import { makeSpotlightLandscapeLayout } from "./SpotlightLandscapeLayout";
-import { makeSpotlightPortraitLayout } from "./SpotlightPortraitLayout";
-import { type LayoutProps } from "./Grid";
 import { constant } from "../state/Behavior";
-import { ObservableScope } from "../state/ObservableScope";
 import { type Alignment } from "../state/layout-types";
 import { type UserMediaViewModel } from "../state/media/UserMediaViewModel";
+import { ObservableScope } from "../state/ObservableScope";
 import {
   GridTileViewModel,
   SpotlightTileViewModel,
   type TileViewModel,
 } from "../state/TileViewModel";
+import { arrangeTiles, type CallLayout } from "./CallLayout";
+import { type LayoutProps } from "./Grid";
+import { makeGridLayout } from "./GridLayout";
+import { makeOneOnOneDesktopLayout } from "./OneOnOneDesktopLayout";
 import { makeOneOnOneMobileLayout } from "./OneOnOneMobileLayout";
 import { makeSpotlightExpandedLayout } from "./SpotlightExpandedLayout";
-import { makeOneOnOneDesktopLayout } from "./OneOnOneDesktopLayout";
+import { makeSpotlightLandscapeLayout } from "./SpotlightLandscapeLayout";
+import { makeSpotlightPortraitLayout } from "./SpotlightPortraitLayout";
 
 // The layouts normally receive these hooks from Grid.
 vi.mock("./Grid", async (importOriginal) => ({
@@ -60,8 +60,8 @@ const pip = {
 
 const Slot: LayoutProps<unknown, TileViewModel, HTMLDivElement>["Slot"] = ({
   id,
-  model,
-  onDrag,
+  model: _model,
+  onDrag: _onDrag,
   children,
   ...props
 }) => (

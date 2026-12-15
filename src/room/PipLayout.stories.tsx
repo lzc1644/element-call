@@ -6,20 +6,20 @@ Please see LICENSE in the repository root for full details.
 */
 
 import { type Meta, type StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
-import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@vector-im/compound-web";
+import { type ReactNode, useEffect, useState } from "react";
 import { NEVER } from "rxjs";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
-import styles from "./InCallView.module.css";
+import { E2eeType } from "../e2ee/e2eeType";
 import { RootElementProvider } from "../RootElementContext";
 import { constant } from "../state/Behavior";
+import { createLocalScreenShare } from "../state/media/LocalScreenShareViewModel";
+import { createBaseUserMedia } from "../state/media/UserMediaViewModel";
 import { ObservableScope } from "../state/ObservableScope";
 import { SpotlightTileViewModel } from "../state/TileViewModel";
-import { E2eeType } from "../e2ee/e2eeType";
-import { createBaseUserMedia } from "../state/media/UserMediaViewModel";
-import { createLocalScreenShare } from "../state/media/LocalScreenShareViewModel";
 import { SpotlightTile } from "../tile/SpotlightTile";
+import styles from "./InCallView.module.css";
 
 // Exercise the actual PiP tile and media wrappers without a Matrix backend.
 // Playback is covered by the widget e2e test; these stories catch collapsed CSS.
@@ -84,7 +84,6 @@ function PipLayoutStory({ screenShare }: { screenShare: boolean }): ReactNode {
               <SpotlightTile
                 vm={vm}
                 className={styles.tile}
-                itemClassName={styles.spotlightItem}
                 expanded
                 onToggleExpanded={null}
                 targetWidth={size}

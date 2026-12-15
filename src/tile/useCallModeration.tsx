@@ -5,22 +5,22 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { useCallback, useState, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
-import { Button, MenuItem } from "@vector-im/compound-web";
 import {
   LeaveIcon,
   MicOffIcon,
 } from "@vector-im/compound-design-tokens/assets/web/icons";
+import { Button, MenuItem } from "@vector-im/compound-web";
+import { useCallback, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 
-import { Modal } from "../Modal";
-import { FieldRow } from "../input/Input";
-import { useBehavior } from "../useBehavior";
 import {
   type CallControlMember,
   type CallModerationAction,
 } from "../callTermination/CallModeration";
+import { FieldRow } from "../input/Input";
+import { Modal } from "../Modal";
 import { type RemoteUserMediaViewModel } from "../state/media/RemoteUserMediaViewModel";
+import { useBehavior } from "../useBehavior";
 
 export interface CallModerationProps {
   onModerate?: (

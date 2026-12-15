@@ -5,13 +5,12 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { useCallback, useEffect, useSyncExternalStore } from "react";
-
 import type {
   Listener,
   ListenerMap,
   TypedEventEmitter,
 } from "matrix-js-sdk/lib/models/typed-event-emitter";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 /**
  * Shortcut for registering a listener on an EventTarget.
@@ -36,26 +35,6 @@ export function useEventTarget<T extends Event>(
 }
 
 /**
- * Shortcut for registering a listener on a TypedEventEmitter.
- */
-export function useTypedEventEmitter<
-  Events extends string,
-  Arguments extends ListenerMap<Events>,
-  T extends Events,
->(
-  emitter: TypedEventEmitter<Events, Arguments>,
-  eventType: T,
-  listener: Listener<Events, Arguments, T>,
-): void {
-  useEffect(() => {
-    emitter.on(eventType, listener);
-    return (): void => {
-      emitter.off(eventType, listener);
-    };
-  }, [emitter, eventType, listener]);
-}
-
-/**
  * Reactively tracks a value which is recalculated whenever the provided event
  * emitter emits an event. This is useful for bridging state from matrix-js-sdk
  * into React.
@@ -66,7 +45,7 @@ export function useTypedEventEmitterState<
   T extends Events,
   State,
 >(
-  emitter: TypedEventEmitter<Events, Arguments>,
+  emitter: Pick<TypedEventEmitter<Events, Arguments>, "on" | "off">,
   eventType: T,
   getState: () => State,
 ): State {

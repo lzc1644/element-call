@@ -6,30 +6,29 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import { ClientEvent, type MatrixClient, SyncState } from "matrix-js-sdk";
+import { logger as rootLogger } from "matrix-js-sdk/lib/logger";
 import {
   MembershipManagerEvent,
   Status,
   type MatrixRTCSession,
 } from "matrix-js-sdk/lib/matrixrtc";
-import { ClientEvent, type MatrixClient, SyncState } from "matrix-js-sdk";
 import {
   fromEvent,
   startWith,
   map,
   tap,
-  type Observable,
   distinctUntilChanged,
   switchMap,
   of,
   delay,
   combineLatest,
 } from "rxjs";
-import { logger as rootLogger } from "matrix-js-sdk/lib/logger";
 
-import { type ObservableScope } from "../reactive/ObservableScope";
-import { type Behavior } from "../reactive/Behavior";
-import { defaultSessionTimings } from "../config";
 import { type MatrixDisconnectReason } from "../api";
+import { defaultSessionTimings } from "../config";
+import { type Behavior } from "../reactive/Behavior";
+import { type ObservableScope } from "../reactive/ObservableScope";
 
 type NodeEventHandler = (...args: unknown[]) => void;
 
@@ -61,7 +60,15 @@ export interface HomeserverConnected {
  */
 export function createHomeserverConnected$(
   scope: ObservableScope,
-  client: NodeStyleEventEmitter & Pick<MatrixClient, "getSyncState">,
+  client: Pick<
+    MatrixClient,
+    // Whether the client is syncing
+    | "getSyncState"
+    // `on`/`off`, to listen for:
+    // - `ClientEvent.Sync`
+    | "on"
+    | "off"
+  >,
   matrixRTCSession: NodeStyleEventEmitter &
     Pick<MatrixRTCSession, "membershipStatus" | "probablyLeft">,
   gracePeriodMs?: number,
@@ -71,11 +78,13 @@ export function createHomeserverConnected$(
   const graceMs =
     gracePeriodMs ?? defaultSessionTimings.syncDisconnectGracePeriodMs;
 
-  const syncing$ = (
-    fromEvent(client, ClientEvent.Sync) as Observable<[SyncState]>
+  const syncing$ = fromEvent(
+    client,
+    ClientEvent.Sync,
+    (state: SyncState) => state,
   ).pipe(
-    startWith([client.getSyncState()]),
-    map(([state]) => state === SyncState.Syncing),
+    startWith(client.getSyncState()),
+    map((state) => state === SyncState.Syncing),
     distinctUntilChanged(),
     switchMap((isSyncing) => {
       if (isSyncing || graceMs <= 0) {

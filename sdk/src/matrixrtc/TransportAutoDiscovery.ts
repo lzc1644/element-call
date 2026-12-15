@@ -4,16 +4,14 @@ Copyright 2026 Element Creations Ltd.
 SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
-import { type Transport } from "matrix-js-sdk/lib/matrixrtc";
+
 import { type MatrixClient } from "matrix-js-sdk";
 import { type Logger } from "matrix-js-sdk/lib/logger";
+import { type Transport } from "matrix-js-sdk/lib/matrixrtc";
 
 import { doNetworkOperationWithRetry } from "../utils/network";
 
-type TransportDiscoveryClient = Pick<
-  MatrixClient,
-  "getDomain" | "_unstable_getRTCTransports"
->;
+type TransportDiscoveryClient = Pick<MatrixClient, "getRTCTransports">;
 
 export interface TransportAutoDiscoveryProps {
   client: TransportDiscoveryClient;
@@ -75,7 +73,7 @@ export class TransportAutoDiscovery {
     try {
       const transportList = await doNetworkOperationWithRetry(async () => {
         try {
-          return await client._unstable_getRTCTransports();
+          return await client.getRTCTransports();
         } catch (error) {
           // Retrying cannot add a missing widget capability; use the fallback immediately.
           if (

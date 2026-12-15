@@ -6,6 +6,29 @@ Please see LICENSE in the repository root for full details.
 */
 
 import {
+  createRTCSlot,
+  type EncryptionSystem,
+  type LocalMedia,
+  MembershipManagerError as RTCMembershipManagerError,
+  type RTCSlot,
+  withEmitter,
+} from "@element-hq/matrixrtc-sdk";
+import {
+  Room as LivekitRoom,
+  isE2EESupported as isE2EESupportedBrowser,
+} from "livekit-client";
+import {
+  type MatrixClient,
+  JoinRule,
+  type Room,
+  UNSTABLE_MSC4354_STICKY_EVENTS,
+} from "matrix-js-sdk";
+import { logger } from "matrix-js-sdk/lib/logger";
+import {
+  type MatrixRTCSession,
+  type Statistics,
+} from "matrix-js-sdk/lib/matrixrtc";
+import {
   type FC,
   type ReactNode,
   useCallback,
@@ -14,69 +37,48 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  type MatrixClient,
-  JoinRule,
-  type Room,
-  UnsupportedStickyEventsEndpointError,
-} from "matrix-js-sdk";
-import {
-  Room as LivekitRoom,
-  isE2EESupported as isE2EESupportedBrowser,
-} from "livekit-client";
-import { logger } from "matrix-js-sdk/lib/logger";
-import {
-  MatrixRTCSessionEvent,
-  type MatrixRTCSession,
-} from "matrix-js-sdk/lib/matrixrtc";
+import { type Observable } from "rxjs";
 
-import { type JoinCallData } from "../widget";
-import { LobbyView } from "./LobbyView";
-import { type MatrixInfo } from "./VideoPreview";
-import { CallEndedView } from "./CallEndedView";
 import { PosthogAnalytics } from "../analytics/PosthogAnalytics";
-import { useProfile } from "../profile/useProfile";
-import { findDeviceByName } from "../utils/media";
-import { ActiveCall } from "./InCallView";
-import { type MuteStates } from "../state/MuteStates";
-import { useMediaDevices } from "../MediaDevicesContext";
-import { useMatrixRTCSessionMemberships } from "../useMatrixRTCSessionMemberships";
+import { useAppBarTitle } from "../AppBar.tsx";
+import { type CallMatrixBackend } from "../CallMatrixBackend.ts";
+import { E2eeType } from "../e2ee/e2eeType";
 import {
   saveKeyForRoom,
   useRoomEncryptionSystem,
 } from "../e2ee/sharedKeyManagement";
-import { useRoomAvatar } from "./useRoomAvatar";
-import { useRoomName } from "./useRoomName";
-import { useJoinRule } from "./useJoinRule";
-import { InviteModal } from "./InviteModal";
+import { useHostBridge } from "../HostBridge.ts";
+import { useLeaveToHome } from "../LeaveToHomeContext.ts";
+import { useMediaDevices } from "../MediaDevicesContext";
+import { useProfile } from "../profile/useProfile";
+import { useRootElement } from "../RootElementContext.ts";
+import { type CallNotificationWrapper } from "../state/CallViewModel/CallNotificationLifecycle.ts";
+import { muteAllAudio$ } from "../state/MuteAllAudioModel.ts";
+import { type MuteStates } from "../state/MuteStates";
+import { ObservableScope } from "../state/ObservableScope.ts";
+import { useMuteStates } from "../state/useMuteStates.ts";
 import { HeaderStyle, type UrlParams, useUrlParams } from "../UrlParams";
-import { E2eeType } from "../e2ee/e2eeType";
 import { useAudioContext } from "../useAudioContext";
+import { useBehavior } from "../useBehavior.ts";
+import { useLatest } from "../useLatest";
+import { useLocalMedia } from "../useLocalMedia.ts";
+import { E2EENotSupportedError, ConnectionLostError } from "../utils/errors.ts";
+import { findDeviceByName } from "../utils/media";
+import { type JoinCallData } from "../widget";
+import { CallEndedView } from "./CallEndedView";
 import {
   callEventAudioSounds,
   type CallEventSounds,
 } from "./CallEventAudioRenderer";
-import { useLatest } from "../useLatest";
-import {
-  ConnectionLostError,
-  E2EENotSupportedError,
-  ElementCallError,
-  StickyEventsRequiredError,
-  UnknownCallError,
-} from "../utils/errors.ts";
 import { GroupCallErrorBoundary } from "./GroupCallErrorBoundary.tsx";
-import { useTypedEventEmitter } from "../useEvents";
-import { muteAllAudio$ } from "../state/MuteAllAudioModel.ts";
-import { useAppBarTitle } from "../AppBar.tsx";
-import { useBehavior } from "../useBehavior.ts";
-import { useRootElement } from "../RootElementContext.ts";
-import { useHostBridge } from "../HostBridge.ts";
-import { useMuteStates } from "../state/useMuteStates.ts";
-import { useLeaveToHome } from "../LeaveToHomeContext.ts";
-import { type LocalMedia } from "@element-hq/matrixrtc-sdk";
-
+import { ActiveCall } from "./InCallView";
+import { InviteModal } from "./InviteModal";
+import { LobbyView } from "./LobbyView";
+import { useJoinRule } from "./useJoinRule";
 import { usePrejoinMedia } from "./usePrejoinMedia.ts";
-import { useLocalMedia } from "../useLocalMedia.ts";
+import { useRoomAvatar } from "./useRoomAvatar";
+import { useRoomName } from "./useRoomName";
+import { type MatrixInfo } from "./VideoPreview";
 
 /**
  * If there already are this many participants in the call, we automatically mute
@@ -85,17 +87,19 @@ import { useLocalMedia } from "../useLocalMedia.ts";
 export const MUTE_PARTICIPANT_COUNT = 8;
 const AUTO_RECOVER_ATTEMPTS = 3;
 
-declare global {
-  interface Window {
-    rtcSession?: MatrixRTCSession;
-  }
-}
-
 interface Props {
-  /** The client to place the call with. */
-  client: MatrixClient;
-  /** The call to join. */
-  rtcSession: MatrixRTCSession;
+  /** The client and room to place the call with and in. */
+  backend: CallMatrixBackend;
+  /**
+   * The call to join, which the RTC slot is built on.
+   * Passing undefined -> the SDK will create a inner RTCSession (or in the future a rust equivalent)
+   * @deprecated: It should not get its rtcSession from here.
+   * The goal is that the RTC session is fully encapsulated inside the SDK (`createRTCSlot`)
+   * We keep this as a fallback for the SPA. In that mode we currently expect to manage Our
+   * own rtcSession with `useLoadGroupCall`. This is an open TODO. Until then we have this
+   * alternative.
+   */
+  rtcSession?: MatrixRTCSession;
   /**
    * Whether the user is signed in as a guest, and so should be offered the
    * chance to create an account when the call ends.
@@ -126,51 +130,203 @@ interface Props {
  * whatever is hosting it — the standalone app's own shell, or an application
  * embedding Element Call as a component. Both render this.
  */
-export const CallView: FC<Props> = (props): ReactNode => {
+export const CallView: FC<Props> = ({
+  backend,
+  rtcSession: externalRtcSession,
+  ...props
+}): ReactNode => {
+  // STOP GAP: what is below is still written against a client and a room.
+  // Both are refactored along with the backend.
+  const client = useMemo(
+    () => withEmitter(backend, backend.clientEmitter),
+    [backend],
+  );
+  const room = useMemo(
+    () => withEmitter(backend, backend.roomEmitter),
+    [backend],
+  );
+
   // Whether the user is in the call is the call's own business, not its host's.
   // Held here rather than below so that it survives the mute state being
   // rebuilt.
   const [joined, setJoined] = useState(false);
   const muteStates = useMuteStates();
+  const e2eeSystem = useRoomEncryptionSystem(backend.roomId);
 
-  if (muteStates === null) return null;
+  // One slot for every join of this call: leaving and joining again, to
+  // reconnect or from the lobby, happens on the same one
+  const [slot, setSlot] = useState<ReturnType<typeof createRTCSlot> | null>(
+    null,
+  );
+  useEffect(() => {
+    const scope = new ObservableScope();
+    setSlot(
+      createRTCSlot(
+        scope,
+        backend,
+        { encryptionSystem: e2eeSystem },
+        externalRtcSession,
+      ),
+    );
+    return (): void => scope.end();
+  }, [backend, e2eeSystem, externalRtcSession]);
+
+  // Known before the call renders, so a join without a lobby picks the right
+  // Matrix RTC mode
+  const [stickyEventsSupported, setStickyEventsSupported] = useState<
+    boolean | null
+  >(null);
+  useEffect(() => {
+    let cancelled = false;
+    void backend
+      .doesServerSupportUnstableFeature(UNSTABLE_MSC4354_STICKY_EVENTS)
+      .catch((e) => {
+        // This will also fail in embedded mode if the HS does not
+        // set `Access-Control-Allow-Origin: *`:
+        // The page is loaded from a file url (origin=null) + widget api does not handle this
+        // -> a raw http request will be used -> CORS errors due to origin=null
+        // The conclusion is: matrix 2.0 mode will always fall back in widget mode on mobile.
+        // This is acceptable as we plan to not extend the widget api for full 2.0 mode support.
+        logger.warn("Failed to check if sticky events are supported", e);
+        return false;
+      })
+      .then((supported) => {
+        if (!cancelled) setStickyEventsSupported(supported);
+      });
+    return (): void => {
+      cancelled = true;
+    };
+  }, [backend]);
+
+  if (muteStates === null || slot === null || stickyEventsSupported === null)
+    return null;
 
   return (
     <LoadedCallView
       {...props}
+      client={client}
+      room={room}
+      sentCallNotification$={slot.sentCallNotification$}
+      statistics={slot.statistics}
+      slot={slot}
+      e2eeSystem={e2eeSystem}
       joined={joined}
       setJoined={setJoined}
       muteStates={muteStates}
+      stickyEventsSupported={stickyEventsSupported}
     />
   );
 };
 
-interface LoadedProps extends Props {
+// Here we do not pass the rtcSession anymore. This is a huge step!!
+// We only rely on our sdk abstraction (+ client and +room but only a
+// smaller list of callbacks.)
+interface LoadedProps extends Omit<Props, "rtcSession" | "backend"> {
+  // Narrower than `Props.client`: the `slot` already has what only it and its
+  // session need, `getRTCTransports`, `delegateDelayedLeave`, `baseUrl`,
+  // `getSyncState`, `ClientEvent.Sync`, and the session's sending
+  client: Pick<
+    MatrixClient,
+    | "getUserId"
+    | "getDeviceId"
+    | "getDomain"
+    | "getOpenIdToken"
+    | "getLivekitToken"
+    | "sendEvent"
+    | "cancelPendingEvent"
+    | "redactEvent"
+    | "decryptEventIfNeeded"
+    | "getUser"
+    | "setDisplayName"
+    | "setAvatarUrl"
+    | "uploadContent"
+    | "doesServerSupportUnstableFeature"
+    | "getCrypto"
+    // `on`/`off`, to listen for `MatrixEventEvent.Decrypted` (reactions once
+    // decrypted)
+    | "on"
+    | "off"
+  > &
+    Pick<CallMatrixBackend, "resendCallEvent">;
+  // Narrower than `Props.room`: the `slot` already follows
+  // `RoomStateEvent.Events` for its status, `RoomStateEvent.Members` for its
+  // own members, and the timeline its session reads the memberships from
+  room: Pick<
+    Room,
+    | "roomId"
+    | "name"
+    | "getMxcAvatarUrl"
+    | "getJoinRule"
+    | "getMembersWithMembership"
+    | "_unstable_getStickyEvents"
+    | "getLiveTimeline"
+    | "getEventForTxnId"
+    | "relations"
+    // `on`/`off`, to listen for:
+    // - `RoomEvent.Name` (room name)
+    // - `RoomStateEvent.Update` and `RoomEvent.CurrentStateUpdated` (avatar
+    //   and join rule hooks)
+    // - `RoomStateEvent.Members` (call view model members)
+    // - `RoomStateEvent.Events` (call view model functional members)
+    // - `RoomEvent.Timeline` and `RoomStickyEventsEvent.Update` (call notifications)
+    // - `RoomEvent.Timeline`, `RoomEvent.Redaction` and
+    //   `RoomEvent.LocalEchoUpdated` (reactions and raised hands)
+    | "on"
+    | "off"
+  >;
+  /**
+   * The call notifications the session sends with our join, so the call can
+   * show it ringing: the slot's `sentCallNotification$`.
+   */
+  sentCallNotification$: Observable<CallNotificationWrapper>;
+  /** The session's media key statistics, reported when the call ends. */
+  statistics: Statistics;
+  slot: RTCSlot;
+  e2eeSystem: EncryptionSystem;
   joined: boolean;
   setJoined: (value: boolean) => void;
   muteStates: MuteStates;
+  /** Whether the homeserver supports sticky events (MSC4354), which Matrix 2.0 needs. */
+  stickyEventsSupported: boolean;
 }
 
-/** {@link CallView}, once it has the mute state everything below needs. */
+/**
+ * Whether our membership is live in the slot: seen in the room, and not taken
+ * down by the membership manager stopping. Leaving the call only makes sense
+ * then; an error before the join, or one that ended the membership, leaves
+ * nothing to leave.
+ */
+function isInCall(slot: RTCSlot): boolean {
+  const participation = slot.participation$.value;
+  if (participation?.localMember$.value == null) return false;
+  const state = participation.state$.value;
+  return !(
+    state.kind === "failed" && state.error instanceof RTCMembershipManagerError
+  );
+}
+
+/** {@link CallView}, once it has the slot and mute state everything below needs. */
 const LoadedCallView: FC<LoadedProps> = ({
   client,
+  room,
   isPasswordlessUser,
   confineToRoom,
   preload,
   skipLobby,
-  rtcSession,
+  slot,
+  sentCallNotification$,
+  statistics,
+  e2eeSystem,
   joined,
   setJoined,
   muteStates,
+  stickyEventsSupported,
 }) => {
-  // Used to thread through any errors that occur outside the error boundary
-  const [externalError, setExternalError] = useState<ElementCallError | null>(
-    null,
-  );
   const [recoveryNonce, setRecoveryNonce] = useState(0);
   const [pendingAutoReconnect, setPendingAutoReconnect] = useState(false);
   const automaticReconnectAttemptsRef = useRef(0);
-  const memberships = useMatrixRTCSessionMemberships(rtcSession);
+  const members = useBehavior(slot.members$);
+  const [left, setLeft] = useState(false);
   const rootElement = useRootElement();
   const hostBridge = useHostBridge();
   // A host that can close us is a host that decides when we stop existing, so
@@ -189,7 +345,7 @@ const LoadedCallView: FC<LoadedProps> = ({
   );
   // This should use `useEffectEvent` (only available in experimental versions)
   useEffect(() => {
-    if (memberships.length >= MUTE_PARTICIPANT_COUNT)
+    if (members.length >= MUTE_PARTICIPANT_COUNT)
       muteStates.audio.setEnabled$.value?.(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -211,51 +367,10 @@ const LoadedCallView: FC<LoadedProps> = ({
     };
   }, [rootElement]);
 
-  useEffect(() => {
-    window.rtcSession = rtcSession;
-    return (): void => {
-      delete window.rtcSession;
-    };
-  }, [rtcSession]);
-
-  // TODO refactor this + "joined" to just one callState
-  const [left, setLeft] = useState(false);
-
-  // TODO move this into the callViewModel LocalMembership.ts
-  // We might actually not need this at all. Since we get into fatalError on those errors already?
-  useTypedEventEmitter(
-    rtcSession,
-    MatrixRTCSessionEvent.MembershipManagerError,
-    (error) => {
-      // When matrix_rtc_mode=matrix_2_0 is in effect but the homeserver does
-      // not advertise MSC4354 (sticky events), the SDK throws an
-      // `UnsupportedStickyEventsEndpointError`. The MembershipManager
-      // scheduler wraps it and exposes the original via `.cause`.
-      if (
-        error instanceof Error &&
-        error.cause instanceof UnsupportedStickyEventsEndpointError
-      ) {
-        setExternalError(new StickyEventsRequiredError());
-      } else {
-        setExternalError(new ConnectionLostError());
-      }
-    },
-  );
-
-  useEffect(() => {
-    // Sanity check the room object
-    if (client.getRoom(rtcSession.room.roomId) !== rtcSession.room)
-      logger.warn(
-        `We've ended up with multiple rooms for the same ID (${rtcSession.room.roomId}). This indicates a bug in the group call loading code, and may lead to incomplete room state.`,
-      );
-  }, [client, rtcSession.room]);
-
-  const room = rtcSession.room as Room;
   const { displayName, avatarUrl } = useProfile(client);
   const roomName = useRoomName(room);
   const roomAvatar = useRoomAvatar(room);
   const { returnToLobby, password: passwordFromUrl, header } = useUrlParams();
-  const e2eeSystem = useRoomEncryptionSystem(room.roomId);
 
   // Save the password once we start the groupCallView
   useEffect(() => {
@@ -271,7 +386,6 @@ const LoadedCallView: FC<LoadedProps> = ({
       avatarUrl: avatarUrl!,
       roomId: room.roomId,
       roomName,
-      roomAlias: room.getCanonicalAlias(),
       roomAvatar,
       e2eeSystem,
     };
@@ -279,8 +393,8 @@ const LoadedCallView: FC<LoadedProps> = ({
 
   // Count each member only once, regardless of how many devices they use
   const participantCount = useMemo(
-    () => new Set<string>(memberships.map((m) => m.userId!)).size,
-    [memberships],
+    () => new Set<string>(members.map((m) => m.userId)).size,
+    [members],
   );
 
   const mediaDevices = useMediaDevices();
@@ -288,53 +402,16 @@ const LoadedCallView: FC<LoadedProps> = ({
   // Opened by the lobby, published by the call: one capture for both
   const media = useLocalMedia();
 
-  const enterRTCSessionOrError = useCallback(
-    async (rtcSession: MatrixRTCSession): Promise<void> => {
-      try {
-        setJoined(true);
-        // TODO-MULTI-SFU what to do with error handling now that we don't use this function?
-        // @BillCarsonFr
-      } catch (e) {
-        if (e instanceof ElementCallError) {
-          setExternalError(e);
-          throw e;
-        } else {
-          logger.error(`Unknown Error while entering RTC session`, e);
-          const error = new UnknownCallError(
-            e instanceof Error ? e : new Error("Unknown error", { cause: e }),
-          );
-          setExternalError(error);
-          throw error;
-        }
-      }
-      return Promise.resolve();
-    },
-    [setJoined],
-  );
-
-  const recoverCall = useCallback(async (): Promise<void> => {
-    try {
-      await enterRTCSessionOrError(rtcSession);
-    } catch (e) {
-      logger.error("Error re-entering RTC session", e);
-      throw e;
-    }
-    setExternalError(null);
+  const recoverCall = useCallback((): void => {
+    setJoined(true);
     setLeft(false);
     setRecoveryNonce((value) => value + 1);
-  }, [enterRTCSessionOrError, rtcSession]);
+  }, [setJoined]);
 
   useEffect(() => {
     if (!pendingAutoReconnect) return;
-    void recoverCall()
-      .finally(() => {
-        queueMicrotask(() => {
-          setPendingAutoReconnect(false);
-        });
-      })
-      .catch((error) => {
-        logger.error("Automatic call recovery failed", error);
-      });
+    setPendingAutoReconnect(false);
+    recoverCall();
   }, [pendingAutoReconnect, recoverCall]);
 
   useEffect(() => {
@@ -395,7 +472,6 @@ const LoadedCallView: FC<LoadedProps> = ({
     }
   }, [
     hostBridge,
-    rtcSession,
     preload,
     skipLobby,
     mediaDevices,
@@ -445,9 +521,9 @@ const LoadedCallView: FC<LoadedProps> = ({
         const sendInstantly = hostControlsLifetime;
         PosthogAnalytics.instance.eventCallEnded.track(
           room.roomId,
-          rtcSession.memberships.length,
+          slot.members$.value.length,
           sendInstantly,
-          rtcSession,
+          statistics,
         );
         // Unfortunately the PostHog library provides no way to await the
         // tracking of an event, but we don't really want it to hold up our
@@ -497,7 +573,8 @@ const LoadedCallView: FC<LoadedProps> = ({
       hostBridge,
       hostControlsLifetime,
       room.roomId,
-      rtcSession,
+      slot,
+      statistics,
       isPasswordlessUser,
       confineToRoom,
       returnToLobby,
@@ -511,7 +588,7 @@ const LoadedCallView: FC<LoadedProps> = ({
       hostBridge.setAlwaysOnScreen(true).catch((e) => {
         logger.error("Error calling setAlwaysOnScreen(true)", e);
       });
-  }, [hostBridge, joined, rtcSession]);
+  }, [hostBridge, joined]);
 
   const joinRule = useJoinRule(room);
 
@@ -557,27 +634,21 @@ const LoadedCallView: FC<LoadedProps> = ({
   );
 
   let body: ReactNode;
-  if (externalError) {
-    // If an error was recorded within this component but outside
-    // GroupCallErrorBoundary, create a component that rethrows the error from
-    // within the error boundary, so it can be handled uniformly
-    const ErrorComponent = (): ReactNode => {
-      throw externalError;
-    };
-    body = <ErrorComponent />;
-  } else if (joined) {
+  if (joined) {
     body = (
       <>
         {shareModal}
         <ActiveCall
           client={client}
           matrixInfo={matrixInfo}
-          rtcSession={rtcSession as MatrixRTCSession}
+          slot={slot}
+          sentCallNotification$={sentCallNotification$}
           matrixRoom={room}
           onLeft={onLeft}
           media={media}
           muteStates={muteStates}
           e2eeSystem={e2eeSystem}
+          stickyEventsSupported={stickyEventsSupported}
           //otelGroupCallMembership={otelGroupCallMembership}
           onShareClick={onShareClick}
         />
@@ -595,7 +666,7 @@ const LoadedCallView: FC<LoadedProps> = ({
     if (isPasswordlessUser || PosthogAnalytics.instance.isEnabled()) {
       body = (
         <CallEndedView
-          endedCallId={rtcSession.room.roomId}
+          endedCallId={room.roomId}
           client={client}
           isPasswordlessUser={isPasswordlessUser}
           hideHeader={header === HeaderStyle.None}
@@ -612,7 +683,7 @@ const LoadedCallView: FC<LoadedProps> = ({
     // Left, and the host decides what happens next:
     body = returnToLobby ? lobbyView : null;
   } else if (preload) {
-    // The RTC session is not joined to yet (`isJoined`), but enterRTCSessionOrError should have been called.
+    // Waiting for the host to say when to join.
     body = null;
   } else if (skipLobby) {
     body = (
@@ -629,9 +700,9 @@ const LoadedCallView: FC<LoadedProps> = ({
   return (
     <GroupCallErrorBoundary
       key={recoveryNonce}
-      recoveryActionHandler={async (action) => {
+      recoveryActionHandler={(action) => {
         if (action == "reconnect") {
-          await recoverCall();
+          recoverCall();
           automaticReconnectAttemptsRef.current = 0;
         }
       }}
@@ -645,10 +716,10 @@ const LoadedCallView: FC<LoadedProps> = ({
           setPendingAutoReconnect(true);
           return;
         }
-        if (rtcSession.isJoined()) onLeft("error");
+        if (isInCall(slot)) onLeft("error");
         // If there is an error we need to be dismissible again. This is done in
-        // `onLeft` as well; we need it here explicitly in case
-        // rtcSession.isJoined is false.
+        // `onLeft` as well; we need it here explicitly in case we were not in
+        // the call.
         void hostBridge.setAlwaysOnScreen(false);
       }}
     >

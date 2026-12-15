@@ -51,3 +51,12 @@ created: 2026-10-13
 - 浏览器：完整 134 条清单最终逐项为 **104 通过、30 个既有跳过、0 个未解决失败**（Chromium 63、Firefox 35、mobile 6 通过）。分批保留首批 49 个有效通过，再对剩余 84 条取得 55 通过/29 跳过；首批首页加载超时及 widget 隔离 URL 指向 3000 的问题已在修正临时 runner 后消除。未修改生产 URL、放宽断言或增加跳过。逐项回执为 `e2e-combined-results.json`。
 - 实际渲染：另两条临时浏览器检查验证 lobby→通话原生摄像轨道 ID 不变、滚动设备菜单及开着菜单缩放组件。已查看 standalone、component、Chromium/Firefox 小窗及 Android/iPhone 模拟共享截图。本轮采用官方 CSS 修正后，小窗截图未再出现上一轮 Tooltip 标签外露。
 - 隔离与边界：独立测试项目 `ec-upstream-sync-20261105` 和新数据库使用回环端口，前端为 3040/3001/3002，原配置和其他服务不改。测试后移除自身容器/网络并停止前端；数据、日志与图片保留。原生客户端、WebKit 和真实设备释放未验收；ResizeObserver、wake-lock、React 等告警仍在日志中。完整执行索引为 `verification-final.md`，既有事项及 spec 漂移保持开放。
+
+## 2026-11-30：同步官方背景选择及 MatrixRTC 接口
+
+从本地 `daba5137` 拉取并合并官方 `303ec1b3`，共同官方基线为 `d68e761f`。本次包含 224 个上游提交（157 个非合并提交），处理 24 个冲突文件。原分支保存在 `backup/upstream-sync-daba5137`；合并结果暂存于本地 `main`，等待第一版确认，未提交、推送或部署。
+
+- 接入官方背景菜单、自定义背景的本机存储和预览、候场分辨率与设备切换修复、稳定 RTC 成员与传输 API，以及独立 Widget RTC SDK。保留 fork 的通话结束、踢人、禁言和延迟解密验证；重发仍使用拥有本地回显的真实 Matrix 房间。弱网恢复复用 SDK slot，跳过候场仍先处理设备权限，且等背景处理器可用才打开相机。
+- 保留移动端悬浮胶囊、底部成员滚动空间、共享轮播和隐藏成员、小窗、Android 音频路由和旧 widget RTC 发现回退。旧 widget 消费者仍可用 `pnpm build:sdk-target-based-on-call-view-model` 生成 `matrixrtc-sdk.js`；官方 widget 预览使用 `widget-rtc-sdk.js`。
+- 第一版检查：冻结依赖安装、TypeScript、受影响文件 Oxlint、22 个定向单测文件、43 个 Chromium Storybook 用例及两份 widget SDK 生产构建通过。检查了移动成员网格末行滚动和背景菜单预览的实际渲染。完整门禁、全目标构建和真实 Matrix/LiveKit 端到端测试留待第一版确认后执行。
+- 提交清单、日志、截图和两份构建产物见 `agent-workspace/upstream-sync-2026-11-30/`；已有事项和规格漂移未关闭。

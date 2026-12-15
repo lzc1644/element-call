@@ -4,6 +4,54 @@ Copyright 2023, 2024 New Vector Ltd.
 SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
+
+import {
+  type AudioMediaTrack,
+  type Behavior,
+  constant,
+  type EncryptionError,
+  type LocalAudioMediaTrack,
+  type LocalRTCMember,
+  type LocalVideoMediaTrack,
+  type RTCMember,
+  type RTCParticipation,
+  type RTCSlot,
+  type ParticipationState,
+  type PublishRequest,
+  type RemoteRTCMember,
+  type TransportMetadata,
+  type VideoMediaTrack,
+} from "@element-hq/matrixrtc-sdk";
+import { randomUUID } from "crypto";
+import EventEmitter from "events";
+import { type RemoteParticipant } from "livekit-client";
+import {
+  type EventTimeline,
+  EventType,
+  MatrixEvent,
+  type Room as MatrixRoom,
+  type Room,
+  type RoomMember,
+  type RoomState,
+  TypedEventEmitter,
+} from "matrix-js-sdk";
+import {
+  CallMembership,
+  type LivekitFocusSelection,
+  type UnstableLivekitTransport,
+  type MatrixRTCSession,
+  MatrixRTCSessionEvent,
+  type MatrixRTCSessionEventHandlerMap,
+  MembershipManagerEvent,
+  type SessionMembershipData,
+  Status,
+  type Transport,
+} from "matrix-js-sdk/lib/matrixrtc";
+import {
+  type KeyTransportEvents,
+  type KeyTransportEventsHandlerMap,
+} from "matrix-js-sdk/lib/matrixrtc/IKeyTransport";
+import { type MembershipManagerEventHandlerMap } from "matrix-js-sdk/lib/matrixrtc/IMembershipManager";
 import {
   BehaviorSubject,
   combineLatest,
@@ -23,74 +71,29 @@ import {
   vi,
   vitest,
 } from "vitest";
-import {
-  EventType,
-  MatrixEvent,
-  type Room as MatrixRoom,
-  type Room,
-  type RoomMember,
-  TypedEventEmitter,
-} from "matrix-js-sdk";
-import {
-  CallMembership,
-  type LivekitFocusSelection,
-  type UnstableLivekitTransport,
-  type MatrixRTCSession,
-  MatrixRTCSessionEvent,
-  type MatrixRTCSessionEventHandlerMap,
-  MembershipManagerEvent,
-  type SessionMembershipData,
-  Status,
-  type Transport,
-} from "matrix-js-sdk/lib/matrixrtc";
-import { type MembershipManagerEventHandlerMap } from "matrix-js-sdk/lib/matrixrtc/IMembershipManager";
-import { type RemoteParticipant } from "livekit-client";
-import { randomUUID } from "crypto";
-import EventEmitter from "events";
-import {
-  type KeyTransportEvents,
-  type KeyTransportEventsHandlerMap,
-} from "matrix-js-sdk/lib/matrixrtc/IKeyTransport";
 
-import { E2eeType } from "../e2ee/e2eeType";
+import { Config } from "../config/Config";
 import {
   DEFAULT_CONFIG,
   type ResolvedConfigOptions,
 } from "../config/ConfigOptions";
-import { Config } from "../config/Config";
-import { type MediaDevices } from "../state/MediaDevices";
-import {
-  type AudioMediaTrack,
-  type Behavior,
-  constant,
-  type EncryptionError,
-  type LocalAudioMediaTrack,
-  type LocalRTCMember,
-  type LocalVideoMediaTrack,
-  type RTCMember,
-  type RTCParticipation,
-  type RTCSlot,
-  type ParticipationState,
-  type PublishRequest,
-  type RemoteRTCMember,
-  type TransportMetadata,
-  type VideoMediaTrack,
-} from "@element-hq/matrixrtc-sdk";
-import { ObservableScope } from "../state/ObservableScope";
-import { MuteStates } from "../state/MuteStates";
+import { E2eeType } from "../e2ee/e2eeType";
 import { nullHostBridge } from "../HostBridge";
 import {
   createLocalUserMedia,
   type LocalUserMediaViewModel,
 } from "../state/media/LocalUserMediaViewModel";
 import {
-  createRemoteUserMedia,
-  type RemoteUserMediaViewModel,
-} from "../state/media/RemoteUserMediaViewModel";
-import {
   createRemoteScreenShare,
   type RemoteScreenShareViewModel,
 } from "../state/media/RemoteScreenShareViewModel";
+import {
+  createRemoteUserMedia,
+  type RemoteUserMediaViewModel,
+} from "../state/media/RemoteUserMediaViewModel";
+import { type MediaDevices } from "../state/MediaDevices";
+import { MuteStates } from "../state/MuteStates";
+import { ObservableScope } from "../state/ObservableScope";
 
 export function withFakeTimers(continuation: () => void): void {
   vi.useFakeTimers();
@@ -291,8 +294,26 @@ export function mockMatrixRoomMember(
   } as RoomMember;
 }
 
+/**
+ * A room's `getLiveTimeline`, whose forwards state looks up single state
+ * events with the given function.
+ */
+export function mockLiveTimeline(
+  getStateEvent: (type: string, stateKey: string) => MatrixEvent | null,
+): () => EventTimeline {
+  const state = {
+    getStateEvents: getStateEvent,
+  } as Partial<RoomState> as RoomState;
+  return () =>
+    ({ getState: () => state }) as Partial<EventTimeline> as EventTimeline;
+}
+
 export function mockMatrixRoom(room: Partial<MatrixRoom>): MatrixRoom {
-  return { ...mockEmitter(), ...room } as Partial<MatrixRoom> as MatrixRoom;
+  return {
+    ...mockEmitter(),
+    getLiveTimeline: mockLiveTimeline(() => null),
+    ...room,
+  } as Partial<MatrixRoom> as MatrixRoom;
 }
 
 /**
@@ -479,6 +500,7 @@ export function mockRTCMember(
       eventId: membership.eventId,
       createdTs: membership.createdTs(),
     }),
+    matrixEventId$: constant(membership.eventId),
     displayName$: constant(member.rawDisplayName ?? membership.userId),
     avatarUrl$: constant(member.getMxcAvatarUrl()),
     transport$: constant(transport),
@@ -511,6 +533,13 @@ export interface MockParticipationInputs {
  */
 export function mockRTCParticipation(
   scope: ObservableScope,
+  inputs: MockParticipationInputs = {},
+): RTCParticipation {
+  return mockSlotWithParticipation(scope, inputs).participation;
+}
+
+function mockSlotWithParticipation(
+  scope: ObservableScope,
   {
     roomId = "!room:example.org",
     localMember$ = constant(null),
@@ -518,8 +547,8 @@ export function mockRTCParticipation(
     state$ = constant<ParticipationState>({ kind: "connected" }),
     keyRotationSuppressed$ = constant(false),
     connectedTransports$ = constant([]),
-  }: MockParticipationInputs = {},
-): RTCParticipation {
+  }: MockParticipationInputs,
+): { slot: RTCSlot; participation: RTCParticipation } {
   const members$ = scope.behavior<RTCMember[]>(
     combineLatest([localMember$, remoteMembers$], (local, remote) =>
       local === null ? remote : [local, ...remote],
@@ -556,7 +585,7 @@ export function mockRTCParticipation(
     data$: NEVER,
   };
   participation$.next(participation);
-  return participation;
+  return { slot, participation };
 }
 
 /** The slot of a `mockRTCParticipation`, whose `join()` returns that participation. */
@@ -564,7 +593,7 @@ export function mockRTCSlot(
   scope: ObservableScope,
   inputs: MockParticipationInputs = {},
 ): RTCSlot {
-  return mockRTCParticipation(scope, inputs).slot;
+  return mockSlotWithParticipation(scope, inputs).slot;
 }
 
 export function mockConfig(
@@ -611,6 +640,10 @@ export class MockRTCSession extends TypedEventEmitter<
     .fn()
     .mockResolvedValue(undefined);
 
+  public stop: ReturnType<typeof vitest.fn> = vitest
+    .fn()
+    .mockResolvedValue(undefined);
+
   public constructor(
     public readonly room: Room,
     public memberships: CallMembership[] = [],
@@ -621,6 +654,13 @@ export class MockRTCSession extends TypedEventEmitter<
   public joined = true;
   public isJoined(): boolean {
     return this.joined;
+  }
+
+  public slotDescription = { application: "m.call", id: "ROOM" };
+  /** The slot event's content; undefined while the room has none. */
+  public rtcSlot: ReturnType<MatrixRTCSession["getRtcSlot"]> = undefined;
+  public getRtcSlot(): ReturnType<MatrixRTCSession["getRtcSlot"]> {
+    return this.rtcSlot;
   }
 
   public isKeyRotationSuppressed = false;
@@ -686,12 +726,9 @@ export function mockMediaDevices(data: Partial<MediaDevices>): MediaDevices {
   } as MediaDevices;
 }
 
-export function mockMuteStates(
-  joined$: Observable<boolean> = of(true),
-): MuteStates {
-  const observableScope = new ObservableScope();
+export function mockMuteStates(): MuteStates {
   return new MuteStates(
-    observableScope,
+    testScope(),
     mockMediaDevices({}),
     { audioEnabled: false, videoEnabled: false },
     nullHostBridge,

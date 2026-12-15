@@ -31,9 +31,14 @@ vi.mock("@livekit/components-core", async () => {
   };
 });
 
-import { AudioOutput, MediaDevices } from "./MediaDevices";
+import {
+  RTC_CALL_INTENT_AUDIO,
+  RTC_CALL_INTENT_VIDEO,
+} from "matrix-js-sdk/lib/matrixrtc";
+
 import { AndroidControlledAudioOutput } from "./AndroidControlledAudioOutput";
 import { IOSControlledAudioOutput } from "./IOSControlledAudioOutput";
+import { AudioOutput, MediaDevices } from "./MediaDevices";
 import { ObservableScope } from "./ObservableScope";
 
 // Which audio output implementation is used is decided by what the app hosting
@@ -52,7 +57,7 @@ describe("MediaDevices audio output", () => {
 
     const devices = new MediaDevices(new ObservableScope(), {
       controlledAudioDevices: true,
-      callIntent: "audio",
+      callIntent: RTC_CALL_INTENT_AUDIO,
     });
 
     expect(devices.audioOutput).toBeInstanceOf(AndroidControlledAudioOutput);
@@ -63,7 +68,7 @@ describe("MediaDevices audio output", () => {
 
     const devices = new MediaDevices(new ObservableScope(), {
       controlledAudioDevices: true,
-      callIntent: "video",
+      callIntent: RTC_CALL_INTENT_VIDEO,
     });
 
     expect(devices.audioOutput).toBeInstanceOf(IOSControlledAudioOutput);

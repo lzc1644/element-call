@@ -23,7 +23,6 @@ import {
   type PublishRequest,
 } from "../../media-api";
 import { livekitSources, mediaSources } from "./LivekitMediaTrack";
-import { toLivekitProcessor } from "./videoProcessor";
 import {
   audioCaptureOptions,
   screenShareCaptureOptions,
@@ -31,6 +30,7 @@ import {
   videoCaptureOptions,
   videoPublishOptions,
 } from "./publishOptions";
+import { toLivekitProcessor } from "./videoProcessor";
 
 /** What the host asked to publish, kept across publishers for a reconnection. */
 export interface DesiredPublication {

@@ -9,6 +9,21 @@ Please see LICENSE in the repository root for full details.
 // changed (it no longer manages the connection to the same extent), so they may
 // need extra work to adapt.
 
+import { createLocalMedia } from "@element-hq/matrixrtc-sdk";
+import { render, waitFor, screen, act } from "@testing-library/react";
+import userEvent, {
+  PointerEventsCheckLevel,
+} from "@testing-library/user-event";
+import { TooltipProvider } from "@vector-im/compound-web";
+import { Room as LivekitRoom } from "livekit-client";
+import { type MatrixClient, JoinRule } from "matrix-js-sdk";
+import { type MatrixRTCSession } from "matrix-js-sdk/lib/matrixrtc";
+import { type RelationsContainer } from "matrix-js-sdk/lib/models/relations-container";
+import { useState } from "react";
+import { type JSX } from "react";
+import { BrowserRouter } from "react-router-dom";
+import { Subject } from "rxjs";
+import { NEVER } from "rxjs";
 import {
   beforeEach,
   expect,
@@ -18,32 +33,28 @@ import {
   vi,
   vitest,
 } from "vitest";
-import { render, waitFor, screen, act } from "@testing-library/react";
-import {
-  type MatrixClient,
-  JoinRule,
-  type RoomState,
-  UnsupportedStickyEventsEndpointError,
-} from "matrix-js-sdk";
-import {
-  MatrixRTCSessionEvent,
-  type MatrixRTCSession,
-} from "matrix-js-sdk/lib/matrixrtc";
-import { BrowserRouter } from "react-router-dom";
-import userEvent, {
-  PointerEventsCheckLevel,
-} from "@testing-library/user-event";
-import { type RelationsContainer } from "matrix-js-sdk/lib/models/relations-container";
-import { type JSX, useState } from "react";
-import { TooltipProvider } from "@vector-im/compound-web";
-import { NEVER, Subject } from "rxjs";
-import { Room as LivekitRoom } from "livekit-client";
 
+import { type CallMatrixBackend } from "../CallMatrixBackend";
+import {
+  type HostBridge,
+  HostBridgeProvider,
+  type HostRequest,
+  nullHostBridge,
+} from "../HostBridge";
+import { MediaDevicesContext } from "../MediaDevicesContext";
 import { prefetchSounds } from "../soundUtils";
+import { constant } from "../state/Behavior";
+import { type MediaDevices } from "../state/MediaDevices";
+import {
+  BackgroundEffectsProvider,
+  createAppBackgroundEffects,
+} from "../tracks/BackgroundEffectsContext";
 import { useAudioContext } from "../useAudioContext";
-import { ActiveCall, captureSettings } from "./InCallView";
-import { createLocalMedia } from "@element-hq/matrixrtc-sdk";
 import { useLocalMedia } from "../useLocalMedia";
+import {
+  ConnectionLostError,
+  MatrixRTCTransportMissingError,
+} from "../utils/errors";
 import {
   flushPromises,
   mockEmitter,
@@ -54,23 +65,9 @@ import {
   MockRTCSession,
   testScope,
 } from "../utils/test";
-import { CallView } from "./CallView";
-import { GroupCallErrorBoundary } from "./GroupCallErrorBoundary";
-import {
-  type HostBridge,
-  HostBridgeProvider,
-  type HostRequest,
-  nullHostBridge,
-} from "../HostBridge";
 import { type JoinCallData } from "../widget";
-import { MatrixRTCTransportMissingError } from "../utils/errors";
-import {
-  BackgroundEffectsProvider,
-  createAppBackgroundEffects,
-} from "../tracks/BackgroundEffectsContext";
-import { MediaDevicesContext } from "../MediaDevicesContext";
-import { constant } from "../state/Behavior";
-import { type MediaDevices } from "../state/MediaDevices";
+import { CallView } from "./CallView";
+import { ActiveCall, captureSettings } from "./InCallView";
 
 vi.mock("../soundUtils");
 vi.mock("../useAudioContext");
@@ -125,7 +122,7 @@ const roomId = "!foo:bar";
 beforeEach(() => {
   vi.clearAllMocks();
   getUserMedia.mockReset();
-  vi.mocked(useLocalMedia).mockReturnValue(createLocalMedia(getUserMedia));
+  vi.mocked(useLocalMedia).mockReturnValue(createLocalMedia({ getUserMedia }));
   vi.mocked(captureSettings).mockReturnValue({});
   activeCallInstanceSeed = 0;
   (prefetchSounds as MockedFunction<typeof prefetchSounds>).mockResolvedValue({
@@ -141,6 +138,8 @@ beforeEach(() => {
   (ActiveCall as MockedFunction<typeof ActiveCall>).mockImplementation(
     ({ onLeft: onLeave }) => {
       const [instanceId] = useState(() => ++activeCallInstanceSeed);
+      const [connectionLost, setConnectionLost] = useState(false);
+      if (connectionLost) throw new ConnectionLostError();
       return (
         <div>
           <div data-testid="active_call_instance">{instanceId}</div>
@@ -149,30 +148,36 @@ beforeEach(() => {
             SimulateOtherLeft
           </button>
           <button onClick={() => onLeave("error")}>SimulateErrorLeft</button>
+          <button onClick={() => setConnectionLost(true)}>
+            Lose connection
+          </button>
         </div>
       );
     },
   );
 });
 
-function createCallView(
+async function createCallView(
   hostBridge: HostBridge,
   joined = true,
   options: {
-    withErrorBoundary?: boolean;
     /** Wait for the host to say when to join, rather than joining at once. */
     preload?: boolean;
     mediaDevices?: MediaDevices;
   } = {},
-): ReturnType<typeof render> & {
-  rtcSession: MatrixRTCSession;
-  refresh: () => void;
-} {
+): Promise<
+  ReturnType<typeof render> & {
+    rtcSession: MatrixRTCSession;
+    refresh: () => void;
+  }
+> {
   const client = {
+    ...mockEmitter(),
     getUser: () => null,
     getUserId: () => localRtcMember.userId,
     getDeviceId: () => localRtcMember.deviceId,
     getRoom: (rId) => (rId === roomId ? room : null),
+    doesServerSupportUnstableFeature: vi.fn().mockResolvedValue(true),
   } as Partial<MatrixClient> as MatrixClient;
   const room = mockMatrixRoom({
     relations: {
@@ -184,28 +189,14 @@ function createCallView(
     client,
     roomId,
     getMember: (userId) => roomMembers.get(userId) ?? null,
+    getMembersWithMembership: () => [carol],
     getMxcAvatarUrl: () => null,
-    getCanonicalAlias: () => null,
-    currentState: {
-      ...mockEmitter(),
-      getJoinRule: () => JoinRule.Invite,
-    } as Partial<RoomState> as RoomState,
+    getJoinRule: () => JoinRule.Invite,
   });
   const rtcSession = new MockRTCSession(room, []).withMemberships(
     constant([localRtcMember]),
   );
   rtcSession.joined = joined;
-  const callView = (): JSX.Element => (
-    <CallView
-      client={client}
-      isPasswordlessUser={false}
-      confineToRoom={false}
-      preload={options.preload ?? false}
-      // Straight into the (mocked) call, past the lobby
-      skipLobby
-      rtcSession={rtcSession.asMockedSession()}
-    />
-  );
   const renderCallView = (): JSX.Element => (
     <BrowserRouter>
       <HostBridgeProvider value={hostBridge}>
@@ -216,13 +207,22 @@ function createCallView(
             <BackgroundEffectsProvider
               effects={createAppBackgroundEffects(testScope())}
             >
-              {options.withErrorBoundary ? (
-                <GroupCallErrorBoundary recoveryActionHandler={vi.fn()}>
-                  {callView()}
-                </GroupCallErrorBoundary>
-              ) : (
-                callView()
-              )}
+              <CallView
+                backend={
+                  {
+                    ...client,
+                    ...room,
+                    clientEmitter: client,
+                    roomEmitter: room,
+                  } as unknown as CallMatrixBackend
+                }
+                isPasswordlessUser={false}
+                confineToRoom={false}
+                preload={options.preload ?? false}
+                // Straight into the (mocked) call, past the lobby
+                skipLobby
+                rtcSession={rtcSession.asMockedSession()}
+              />
             </BackgroundEffectsProvider>
           </MediaDevicesContext>
         </TooltipProvider>
@@ -230,6 +230,8 @@ function createCallView(
     </BrowserRouter>
   );
   const result = render(renderCallView());
+  // Let the homeserver capability check resolve, which the call waits for
+  await act(flushPromises);
   return {
     ...result,
     rtcSession: rtcSession.asMockedSession(),
@@ -259,13 +261,14 @@ test("waits for media permission before entering a call without a lobby", async 
     },
   });
 
-  createCallView(hostBridge, false, { mediaDevices });
+  await createCallView(hostBridge, false, { mediaDevices });
   await waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
   expect(screen.queryByText("Leave")).toBeNull();
 
   const track = {
     kind: "audio",
     id: "microphone-track",
+    label: "Microphone",
     getSettings: () => ({ deviceId: "microphone" }),
     stop: vi.fn(),
   } as unknown as MediaStreamTrack;
@@ -302,7 +305,7 @@ test("enters a direct call muted after media permission is rejected", async () =
     },
   });
 
-  createCallView(hostBridge, false, { mediaDevices });
+  await createCallView(hostBridge, false, { mediaDevices });
   await flushPromises();
   expect(screen.queryByText("Leave")).toBeNull();
 
@@ -319,7 +322,7 @@ test("enters a direct call muted after media permission is rejected", async () =
 });
 
 test("does not request media before entering a fully muted direct call", async () => {
-  createCallView(nullHostBridge, false);
+  await createCallView(nullHostBridge, false);
 
   await waitFor(() => expect(screen.getByText("Leave")).toBeInTheDocument());
   expect(getUserMedia).not.toHaveBeenCalled();
@@ -327,7 +330,7 @@ test("does not request media before entering a fully muted direct call", async (
 
 test.skip("CallView plays a leave sound asynchronously in SPA mode", async () => {
   const user = userEvent.setup();
-  const { getByText, rtcSession } = createCallView(nullHostBridge);
+  const { getByText, rtcSession } = await createCallView(nullHostBridge);
   const leaveButton = getByText("Leave");
   await user.click(leaveButton);
   expect(playSound).toHaveBeenCalledWith("left");
@@ -357,7 +360,7 @@ test.skip("CallView plays a leave sound synchronously in widget mode", async () 
     soundDuration: {},
   });
 
-  const { getByText, rtcSession } = createCallView(hostBridge);
+  const { getByText, rtcSession } = await createCallView(hostBridge);
   const leaveButton = getByText("Leave");
   await user.click(leaveButton);
   await flushPromises();
@@ -390,8 +393,8 @@ test("Should ask the host to close when all other left and play a sound", async 
     soundDuration: {},
   });
 
-  const { findByText } = createCallView(hostBridge);
-  const leaveButton = await findByText("SimulateOtherLeft");
+  const { getByText } = await createCallView(hostBridge);
+  const leaveButton = getByText("SimulateOtherLeft");
   await user.click(leaveButton);
   await flushPromises();
   expect(close).not.toHaveBeenCalled();
@@ -407,7 +410,7 @@ test("Waits for the host to say when to join, when preloaded", async () => {
   const join$ = new Subject<HostRequest<JoinCallData>>();
   const hostBridge: HostBridge = { ...nullHostBridge, join$ };
 
-  createCallView(hostBridge, false, { preload: true });
+  await createCallView(hostBridge, false, { preload: true });
   await flushPromises();
   // Past the lobby, but not in the call: the host has not asked yet
   expect(screen.queryByText("Leave")).toBeNull();
@@ -432,8 +435,8 @@ test("Should not ask the host to close when auto leave due to error", async () =
     close,
   };
 
-  const { findByText } = createCallView(hostBridge);
-  const leaveButton = await findByText("SimulateErrorLeft");
+  const { getByText } = await createCallView(hostBridge);
+  const leaveButton = getByText("SimulateErrorLeft");
   await user.click(leaveButton);
   await flushPromises();
 
@@ -455,7 +458,7 @@ test.skip("CallView leaves the session when an error occurs", async () => {
     );
   });
   const user = userEvent.setup();
-  const { rtcSession } = createCallView(nullHostBridge);
+  const { rtcSession } = await createCallView(nullHostBridge);
   await user.click(screen.getByRole("button", { name: "Panic!" }));
   screen.getByText("Something went wrong");
   expect(leaveRTCSession).toHaveBeenCalledWith(
@@ -472,194 +475,31 @@ test.skip("CallView shows errors that occur during joining", async () => {
   onTestFinished(() => {
     enterRTCSession.mockReset();
   });
-  createCallView(nullHostBridge, false);
+  await createCallView(nullHostBridge, false);
   await user.click(screen.getByRole("button", { name: "Join call" }));
   screen.getByText("Call is not supported");
 });
 
-test("translates wrapped UnsupportedStickyEventsEndpointError to the StickyEventsRequiredError screen", async () => {
-  // Mirror the shape the SDK emits: the MembershipManager scheduler wraps
-  // the original UnsupportedStickyEventsEndpointError in a generic Error
-  // but preserves the original on `.cause`.
-  const stickyError = new UnsupportedStickyEventsEndpointError(
-    "Server does not support the sticky events",
-    "sendStickyEvent",
-  );
-  const wrappedError = new Error(
-    "The MembershipManager shut down because of the end condition: " +
-      String(stickyError),
-    { cause: stickyError },
-  );
-
-  const { rtcSession } = createCallView(nullHostBridge, true, {
-    withErrorBoundary: true,
+test("automatically reconnects three times, then lets the user reconnect and resets the budget", async () => {
+  const user = userEvent.setup({
+    pointerEventsCheck: PointerEventsCheckLevel.Never,
   });
+  await createCallView(nullHostBridge);
 
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, wrappedError),
-  );
-
-  await screen.findByText("Homeserver does not support Matrix 2.0 calls");
-});
-
-test("shows ConnectionLostError after automatic recovery attempts are exhausted", async () => {
-  const { rtcSession } = createCallView(nullHostBridge, true, {
-    withErrorBoundary: true,
-  });
-
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("1"),
-  );
-  for (const expectedInstance of ["2", "3", "4"]) {
-    await act(() =>
-      rtcSession.emit(
-        MatrixRTCSessionEvent.MembershipManagerError,
-        new Error("something else broke"),
-      ),
+  for (const instance of ["2", "3", "4"]) {
+    await user.click(
+      await screen.findByRole("button", { name: "Lose connection" }),
     );
     await waitFor(() =>
       expect(screen.getByTestId("active_call_instance")).toHaveTextContent(
-        expectedInstance,
+        instance,
       ),
     );
   }
 
-  await act(() =>
-    rtcSession.emit(
-      MatrixRTCSessionEvent.MembershipManagerError,
-      new Error("something else broke"),
-    ),
-  );
-
+  await user.click(screen.getByRole("button", { name: "Lose connection" }));
   await screen.findByText("Connection lost");
-});
-
-test("user can reconnect after automatic recovery attempts are exhausted", async () => {
-  const user = userEvent.setup({
-    pointerEventsCheck: PointerEventsCheckLevel.Never,
-  });
-  const { rtcSession } = createCallView(nullHostBridge, true);
-
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("1"),
-  );
-  for (const expectedInstance of ["2", "3", "4"]) {
-    await act(() =>
-      rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId("active_call_instance")).toHaveTextContent(
-        expectedInstance,
-      ),
-    );
-  }
-
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
-  await waitFor(() => screen.getByRole("button", { name: "Reconnect" }));
-  await act(async () => {
-    await user.click(screen.getByRole("button", { name: "Reconnect" }));
-  });
-  await waitFor(() => screen.getByRole("button", { name: "Leave" }));
-});
-
-test("automatically reconnects up to three times after membership manager errors", async () => {
-  const { rtcSession } = createCallView(nullHostBridge, true);
-
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("1"),
-  );
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("2"),
-  );
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("3"),
-  );
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("4"),
-  );
-  expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
-});
-
-test("user can reconnect manually after three automatic reconnect attempts are exhausted", async () => {
-  const user = userEvent.setup({
-    // With css vitest turned on this test thinks that the button has pointer_events: none;.
-    // TODO investigate if this is a test setup issue or an actual problem.
-    pointerEventsCheck: PointerEventsCheckLevel.Never,
-  });
-  const { rtcSession } = createCallView(nullHostBridge, true);
-
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("1"),
-  );
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("2"),
-  );
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("3"),
-  );
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("4"),
-  );
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
-  await waitFor(() => screen.getByRole("button", { name: "Reconnect" }));
-  await act(async () =>
-    user.click(screen.getByRole("button", { name: "Reconnect" })),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("5"),
-  );
-});
-
-test("successful recovery resets the automatic reconnect budget", async () => {
-  const user = userEvent.setup({
-    // With css vitest turned on this test thinks that the button has pointer_events: none;.
-    // TODO investigate if this is a test setup issue or an actual problem.
-    pointerEventsCheck: PointerEventsCheckLevel.Never,
-  });
-  const { rtcSession } = createCallView(nullHostBridge, true);
-
-  await waitFor(() =>
-    expect(screen.getByTestId("active_call_instance")).toHaveTextContent("1"),
-  );
-
-  for (const expectedInstance of ["2", "3", "4"]) {
-    await act(() =>
-      rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId("active_call_instance")).toHaveTextContent(
-        expectedInstance,
-      ),
-    );
-  }
-
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
-  await waitFor(() => screen.getByRole("button", { name: "Reconnect" }));
-
+  expect(playSound).not.toHaveBeenCalled();
   await act(async () =>
     user.click(screen.getByRole("button", { name: "Reconnect" })),
   );
@@ -667,9 +507,7 @@ test("successful recovery resets the automatic reconnect budget", async () => {
     expect(screen.getByTestId("active_call_instance")).toHaveTextContent("5"),
   );
 
-  await act(() =>
-    rtcSession.emit(MatrixRTCSessionEvent.MembershipManagerError, undefined),
-  );
+  await user.click(screen.getByRole("button", { name: "Lose connection" }));
   await waitFor(() =>
     expect(screen.getByTestId("active_call_instance")).toHaveTextContent("6"),
   );

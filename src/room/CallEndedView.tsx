@@ -5,24 +5,23 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { type FC, type FormEventHandler, useCallback, useState } from "react";
-import { type MatrixClient } from "matrix-js-sdk";
-import { Trans, useTranslation } from "react-i18next";
 import { Button, Heading, Text } from "@vector-im/compound-web";
+import { type FC, type FormEventHandler, useCallback, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 
-import styles from "./CallEndedView.module.css";
-import feedbackStyle from "../input/FeedbackInput.module.css";
-import { useProfile } from "../profile/useProfile";
-import { Header, HeaderLogo, LeftNav, RightNav } from "../Header";
 import { PosthogAnalytics } from "../analytics/PosthogAnalytics";
-import { FieldRow, InputField } from "../input/Input";
-import { StarRatingInput } from "../input/StarRatingInput";
 import { LinkButton } from "../button";
 import { LeaveToHomeLink } from "../button/LeaveToHomeLink";
+import { Header, HeaderLogo, LeftNav, RightNav } from "../Header";
+import feedbackStyle from "../input/FeedbackInput.module.css";
+import { FieldRow, InputField } from "../input/Input";
+import { StarRatingInput } from "../input/StarRatingInput";
 import { useLeaveToHome } from "../LeaveToHomeContext";
+import { type ProfileClientParts, useProfile } from "../profile/useProfile";
+import styles from "./CallEndedView.module.css";
 
 interface Props {
-  client: MatrixClient;
+  client: ProfileClientParts;
   isPasswordlessUser: boolean;
   hideHeader: boolean;
   confineToRoom: boolean;

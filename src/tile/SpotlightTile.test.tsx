@@ -6,7 +6,6 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { test, expect, vi, onTestFinished } from "vitest";
 import {
   act,
   fireEvent,
@@ -14,12 +13,21 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { axe } from "vitest-axe";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@vector-im/compound-web";
+import { RTC_CALL_INTENT_AUDIO } from "matrix-js-sdk/lib/matrixrtc";
 import { BehaviorSubject } from "rxjs";
+import { test, expect, vi, onTestFinished } from "vitest";
+import { axe } from "vitest-axe";
 
-import { SpotlightTile } from "./SpotlightTile";
+import { RootElementProvider } from "../RootElementContext";
+import { constant } from "../state/Behavior";
+import { type RemoteScreenShareViewModel } from "../state/media/RemoteScreenShareViewModel";
+import {
+  createRingingMedia,
+  type RingingMediaViewModel,
+} from "../state/media/RingingMediaViewModel";
+import { SpotlightTileViewModel } from "../state/TileViewModel";
 import {
   mockMediaDevices,
   mockRtcMembership,
@@ -28,14 +36,7 @@ import {
   mockRemoteScreenShare,
   testScope,
 } from "../utils/test";
-import { SpotlightTileViewModel } from "../state/TileViewModel";
-import { constant } from "../state/Behavior";
-import { RootElementProvider } from "../RootElementContext";
-import { type RemoteScreenShareViewModel } from "../state/media/RemoteScreenShareViewModel";
-import {
-  createRingingMedia,
-  type RingingMediaViewModel,
-} from "../state/media/RingingMediaViewModel";
+import { SpotlightTile } from "./SpotlightTile";
 
 global.IntersectionObserver = class MockIntersectionObserver {
   public observe(): void {}
@@ -387,7 +388,7 @@ test("SpotlightTile displays ringing media", async () => {
   const vm = createRingingMedia({
     pickupState$,
     id: "test",
-    intent: "audio",
+    intent: RTC_CALL_INTENT_AUDIO,
     userId: "@alice:example.org",
     displayName$: constant("Alice"),
     mxcAvatarUrl$: constant(undefined),

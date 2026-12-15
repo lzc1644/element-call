@@ -7,8 +7,8 @@ Please see LICENSE in the repository root for full details.
 
 import { expect, it, vi } from "vitest";
 
-import { createFullscreenViewModel } from "./FullscreenViewModel";
 import { testScope } from "../utils/test";
+import { createFullscreenViewModel } from "./FullscreenViewModel";
 
 it("tracks only this root's fullscreen events, including Escape", () => {
   const { document, root, exit } = fullscreenEnvironment();

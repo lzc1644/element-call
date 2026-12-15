@@ -11,24 +11,24 @@ Please see LICENSE in the repository root for full details.
  * Element Call as a React component, for an application that wants to show a
  * call inside itself rather than in an iframe.
  *
- * The host supplies the client and says which room to call in; Element Call
+ * The host supplies the client and the room to call in; Element Call
  * supplies the call. Everything it would otherwise take from the page it is on
  * — the URL, the document body, a Matrix session of its own — comes from the
  * host instead, or is confined to the container it is mounted in.
  */
 
 // The element defaults and custom properties every Element Call stylesheet
-// builds on. Written for a page, they speak of `html`, `body` and bare
-// elements; the component build confines them, and every other stylesheet in
-// this bundle, to the root element below (see build/scopeStylesToRoot.ts), so
-// that the host's document is left as it was.
+// builds on. They are written against Element Call's root element below and
+// its portal container rather than the document, and everything else in this
+// bundle is a CSS module, so the host's document is left as it was.
 //
 // Compound is not in here. The component uses the host's copy of it (a peer
 // dependency, left external by the build), and the host loads Compound's
-// stylesheet, design tokens and fonts along with it: what Compound floats into
-// the host's body — tooltips, menus — is then styled by the same stylesheet as
-// everything else there, and Element Call's root takes the tokens and fonts of
-// the theme class it carries, as any element on the host's page would.
+// stylesheet, design tokens and fonts along with it. Element Call's root takes
+// the tokens and fonts of the theme class it carries, as any element on the
+// host's page would. What Compound floats out of the root — tooltips, menus —
+// goes into Element Call's portal container (see CallPortalRoot), which carries
+// the same theme class and is reached by the same scoped stylesheets.
 //
 // Where these land relative to the component stylesheets is the bundler's
 // choice — the standalone app puts them first, this build puts them in the
@@ -37,7 +37,12 @@ Please see LICENSE in the repository root for full details.
 // declares unlayered is custom properties on Element Call's root, which
 // components inherit rather than compete with.
 import "../src/base.css";
-
+import { shouldPolyfill as shouldPolyfillDurationFormat } from "@formatjs/intl-durationformat/should-polyfill.js";
+import { shouldPolyfill as shouldPolyfillSegmenter } from "@formatjs/intl-segmenter/should-polyfill";
+import { ErrorBoundary } from "@sentry/react";
+import { TooltipProvider } from "@vector-im/compound-web";
+import LanguageDetector from "i18next-browser-languagedetector";
+import { logger } from "matrix-js-sdk/lib/logger";
 import {
   type FC,
   type JSX,
@@ -48,21 +53,21 @@ import {
   useRef,
   useState,
 } from "react";
-import { logger } from "matrix-js-sdk/lib/logger";
 import { I18nextProvider } from "react-i18next";
-import { TooltipProvider } from "@vector-im/compound-web";
-import { ErrorBoundary } from "@sentry/react";
-import { shouldPolyfill as shouldPolyfillSegmenter } from "@formatjs/intl-segmenter/should-polyfill";
-import { shouldPolyfill as shouldPolyfillDurationFormat } from "@formatjs/intl-durationformat/should-polyfill.js";
-
-import LanguageDetector from "i18next-browser-languagedetector";
 
 import EN from "../locales/en/app.json";
-import { CallView } from "../src/room/CallView";
-import { ErrorPage } from "../src/FullScreenView";
+import { createCallMatrixBackend } from "../src/CallMatrixBackend";
 import { ClientProvider } from "../src/ClientContext";
+import { Config } from "../src/config/Config";
+import { type ConfigOptions } from "../src/config/ConfigOptions";
+import { ErrorPage } from "../src/FullScreenView";
 import { HostBridgeProvider } from "../src/HostBridge";
+import { MediaDevicesContext } from "../src/MediaDevicesContext";
+import { CallView } from "../src/room/CallView";
 import { RootElementProvider, useRootElement } from "../src/RootElementContext";
+import { AppViewModel } from "../src/state/AppViewModel";
+import { ObservableScope } from "../src/state/ObservableScope";
+import { BackgroundEffectsProvider } from "../src/tracks/BackgroundEffectsContext";
 import {
   configurationForIntent,
   componentProperties,
@@ -71,19 +76,14 @@ import {
   UserIntent,
   useUrlParams,
 } from "../src/UrlParams";
-import { MediaDevicesContext } from "../src/MediaDevicesContext";
-import { AppViewModel } from "../src/state/AppViewModel";
-import { ObservableScope } from "../src/state/ObservableScope";
-import { BackgroundEffectsProvider } from "../src/tracks/BackgroundEffectsContext";
-import { Config } from "../src/config/Config";
-import { type ConfigOptions } from "../src/config/ConfigOptions";
-import { i18n } from "../src/utils/i18n";
-import { useTheme } from "../src/useTheme";
 import { useStableValue } from "../src/useStableValue";
+import { useTheme } from "../src/useTheme";
+import { i18n } from "../src/utils/i18n";
+import { type ElementCallProps } from "./api";
+import { CallPortalRoot } from "./CallPortalRoot";
+import { createComponentLocalJsClient } from "./componentLocalJsClient";
 import styles from "./ElementCall.module.css";
 import { useComponentHostBridge } from "./host";
-import { CallPortalRoot } from "./CallPortalRoot";
-import { type ElementCallProps } from "./api";
 import { supportedLanguages, translationsBackend } from "./localization";
 
 // The languages Element Call can be shown in
@@ -148,7 +148,7 @@ const Decoration: FC<{ children: JSX.Element }> = ({ children }) => {
 
 export const ElementCall: FC<ElementCallProps> = ({
   client,
-  roomId,
+  room,
   intent = UserIntent.JoinExistingCall,
   config,
   hostBridge: suppliedHostBridge,
@@ -179,6 +179,7 @@ export const ElementCall: FC<ElementCallProps> = ({
   // to be stable for as long as its contents are. A host writing `config`
   // inline would otherwise tear the call down on every render.
   const stableConfig = useStableValue(config);
+  const { roomId } = room;
   const params = useMemo(
     (): UrlParams => ({
       ...componentProperties,
@@ -204,23 +205,17 @@ export const ElementCall: FC<ElementCallProps> = ({
     };
   }, [controlledAudioDevices, callIntent]);
 
-  const room = client.getRoom(roomId);
-  const rtcSession = useMemo(
-    () => (room === null ? null : client.matrixRTC.getRoomSession(room)),
+  const backend = useMemo(
+    () => createCallMatrixBackend(createComponentLocalJsClient(client), room),
     [client, room],
   );
-
-  if (rtcSession === null)
-    logger.error(
-      `Element Call was asked to call in ${roomId}, which its host's client does not know about`,
-    );
 
   // Everything the call needs is in hand once these exist, and the first
   // render with them is where the call itself appears: the moment the host
   // is told that Element Call has loaded, as the widget tells its client once
   // its own initialisation is over. Once per mount, however often the pieces
   // are later swapped out.
-  const ready = container !== null && rtcSession !== null && vm !== null;
+  const ready = container !== null && vm !== null;
   const announcedLoaded = useRef(false);
   useEffect(() => {
     if (!ready || announcedLoaded.current) return;
@@ -250,14 +245,17 @@ export const ElementCall: FC<ElementCallProps> = ({
                     >
                       <Decoration>
                         <TooltipProvider>
+                          {/* The host's own client: what reads it through
+                          the context (avatars, the encryption system,
+                          rageshakes, the disconnected banner) uses only its
+                          stable methods. */}
                           <ClientProvider client={client}>
                             <MediaDevicesContext value={vm.mediaDevices}>
                               <BackgroundEffectsProvider
                                 effects={vm.backgroundEffects}
                               >
                                 <CallView
-                                  client={client}
-                                  rtcSession={rtcSession}
+                                  backend={backend}
                                   isPasswordlessUser={false}
                                   confineToRoom={params.confineToRoom}
                                   preload={params.preload}

@@ -7,9 +7,8 @@ Please see LICENSE in the repository root for full details.
 
 /** Test helpers shared by the SDK's unit tests. Not part of the package. */
 
-import { map, type SchedulerLike } from "rxjs";
-import { type RunHelpers, TestScheduler } from "rxjs/testing";
-import { expect, type MockedObject, onTestFinished, vi, vitest } from "vitest";
+import { randomUUID } from "crypto";
+import EventEmitter from "events";
 import {
   EventType,
   MatrixEvent,
@@ -28,15 +27,16 @@ import {
   Status,
   type Transport,
 } from "matrix-js-sdk/lib/matrixrtc";
-import { type MembershipManagerEventHandlerMap } from "matrix-js-sdk/lib/matrixrtc/IMembershipManager";
+import { type CallMembershipIdentityParts } from "matrix-js-sdk/lib/matrixrtc/EncryptionManager";
 import {
   type KeyTransportEvents,
   type KeyTransportEventsHandlerMap,
 } from "matrix-js-sdk/lib/matrixrtc/IKeyTransport";
-import { type CallMembershipIdentityParts } from "matrix-js-sdk/lib/matrixrtc/EncryptionManager";
+import { type MembershipManagerEventHandlerMap } from "matrix-js-sdk/lib/matrixrtc/IMembershipManager";
 import { TypedEventEmitter } from "matrix-js-sdk/lib/models/typed-event-emitter";
-import { randomUUID } from "crypto";
-import EventEmitter from "events";
+import { map, type SchedulerLike } from "rxjs";
+import { type RunHelpers, TestScheduler } from "rxjs/testing";
+import { expect, type MockedObject, onTestFinished, vi, vitest } from "vitest";
 
 import { type Behavior } from "../reactive/Behavior";
 import { ObservableScope } from "../reactive/ObservableScope";
@@ -276,6 +276,7 @@ export class MockRTCSession extends TypedEventEmitter<
     return this.joined;
   }
 
+  public slotDescription = { application: "m.call", id: "ROOM" };
   public slotId = "m.call#ROOM";
   /** The id of the delayed leave event; undefined until the manager has sent one. */
   public delayId: string | undefined = undefined;

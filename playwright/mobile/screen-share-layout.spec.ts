@@ -5,8 +5,6 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { writeFile } from "node:fs/promises";
-
 import {
   expect,
   test,
@@ -14,6 +12,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
 
 import {
   type ViewerDevice,

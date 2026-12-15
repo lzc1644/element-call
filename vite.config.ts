@@ -5,6 +5,13 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import { codecovVitePlugin } from "@codecov/vite-plugin";
+import babel from "@rolldown/plugin-babel";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
+import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import { realpathSync } from "fs";
+import * as fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   loadEnv,
   type Plugin,
@@ -13,18 +20,10 @@ import {
   type ConfigEnv,
   type UserConfig,
 } from "vite";
-import svgrPlugin from "vite-plugin-svgr";
 import { createHtmlPlugin } from "vite-plugin-html";
-
-import { codecovVitePlugin } from "@codecov/vite-plugin";
-import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
+import svgrPlugin from "vite-plugin-svgr";
 import wasm from "vite-plugin-wasm";
-import babel from "@rolldown/plugin-babel";
-import react, { reactCompilerPreset } from "@vitejs/plugin-react";
-import { realpathSync } from "fs";
-import * as fs from "node:fs";
-import { fileURLToPath } from "node:url";
 
 export const vitePluginsConfig = ({
   mode,
@@ -194,6 +193,51 @@ export default ({
     },
   };
 };
+
+/**
+ * Leaves the Matrix SDK's own end-to-end encryption out of a build whose
+ * client is the host's, as a widget or as the component: the host's client
+ * encrypts and decrypts for it, so the Rust crypto chunk and its WASM (about
+ * 10 MB) would only be shipped, never loaded. The SDK imports it dynamically,
+ * from `initRustCrypto` and `preloadRustCrypto`; here those reject instead.
+ *
+ * With `withoutStoreWorker`, the worker behind the standalone client's sync
+ * store goes too, for a build that contains the standalone client's code but
+ * never runs it. The worker is a second copy of the SDK with the crypto, and
+ * the bundler emits it as soon as anything imports it.
+ */
+export function withoutMatrixCrypto({
+  withoutStoreWorker = false,
+}: { withoutStoreWorker?: boolean } = {}): Plugin {
+  const crypto = "\0without-matrix-crypto";
+  const worker = "\0without-matrix-store-worker";
+  const unavailable =
+    "new Error('This build uses the client of its host, which does the crypto')";
+  return {
+    name: "without-matrix-crypto",
+    enforce: "pre",
+    resolveId(source, importer): string | null {
+      if (
+        importer?.includes("matrix-js-sdk") &&
+        /(^|\/)rust-crypto\/index(\.js)?$/.test(source)
+      )
+        return crypto;
+      if (withoutStoreWorker && source.endsWith("/IndexedDBWorker?worker"))
+        return worker;
+      return null;
+    },
+    load(id): string | null {
+      if (id === crypto)
+        return [
+          `export async function initRustCrypto() { throw ${unavailable}; }`,
+          `export async function preloadRustCrypto() { throw ${unavailable}; }`,
+        ].join("\n");
+      if (id === worker)
+        return `export default class { constructor() { throw ${unavailable}; } }`;
+      return null;
+    },
+  };
+}
 
 /**
  * Keeps a plugin's transform off MediaPipe's WASM loader. The loader is a

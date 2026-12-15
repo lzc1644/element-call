@@ -5,33 +5,55 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { type Meta, type StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
-import { type ReactNode, useEffect, useRef, useState } from "react";
 import { animated } from "@react-spring/web";
+import { type Meta, type StoryObj } from "@storybook/react-vite";
 import { Button } from "@vector-im/compound-web";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
-import styles from "./InCallView.module.css";
-import footerStyles from "../components/CallFooter.module.css";
 import { CallFooter, type FooterSnapshot } from "../components/CallFooter";
+import footerStyles from "../components/CallFooter.module.css";
+import { type MediaMenuSnapshot } from "../components/MediaMenuViewModel";
 import { Grid, type TileProps } from "../grid/Grid";
 import { makeSpotlightExpandedLayout } from "../grid/SpotlightExpandedLayout";
 import { RootElementProvider } from "../RootElementContext";
 import { constant } from "../state/Behavior";
+import { createFloatingTile } from "../state/FloatingTile";
+import { type SpotlightExpandedLayout } from "../state/layout-types";
+import { createRingingMedia } from "../state/media/RingingMediaViewModel";
 import { ObservableScope } from "../state/ObservableScope";
 import {
   GridTileViewModel,
   SpotlightTileViewModel,
   type TileViewModel,
 } from "../state/TileViewModel";
-import { type SpotlightExpandedLayout } from "../state/layout-types";
-import { createFloatingTile } from "../state/FloatingTile";
-import { createRingingMedia } from "../state/media/RingingMediaViewModel";
-import { useStaticViewModel } from "../state/ViewModel";
+import { createStaticViewModel, useStaticViewModel } from "../state/ViewModel";
 import { useBehavior } from "../useBehavior";
+import styles from "./InCallView.module.css";
 
 const layers = makeSpotlightExpandedLayout({
   minBounds$: constant({ width: 800, height: 500 }),
+});
+
+const inactiveMenu = createStaticViewModel<MediaMenuSnapshot>({
+  enabled: false,
+  busy: false,
+  toggle: undefined,
+  options: [],
+  selected: undefined,
+  select: undefined,
+  outputOptions: [],
+  selectedOutput: undefined,
+  selectOutput: undefined,
+  cameraTrack: null,
+  backgroundEffect: undefined,
+  backgroundEffects: [],
+  backgroundEffectNotice: undefined,
+  backgroundEffectSettling: false,
+  backgroundImageRefusal: undefined,
+  selectBackgroundEffect: undefined,
+  addBackgroundImage: undefined,
+  removeBackgroundEffect: undefined,
 });
 
 function MemberVisibilityStory({
@@ -49,20 +71,14 @@ function MemberVisibilityStory({
   const vm = useStaticViewModel({ membersHidden: hidden });
   const membersHidden = useBehavior(vm.membersHidden$);
   const footerVm = useStaticViewModel<FooterSnapshot>({
+    audioMenuVm: inactiveMenu,
+    cameraMenuVm: inactiveMenu,
     asOverlay: true,
     showFooter: toolbarVisible,
     hideControls: false,
     showModals: true,
     buttonSize: "lg",
     showLogo: false,
-    audioEnabled: false,
-    videoEnabled: false,
-    audioBusy: false,
-    videoBusy: false,
-    videoBlurEnabled: false,
-    toggleAudio: undefined,
-    toggleVideo: undefined,
-    toggleBlur: undefined,
     toggleScreenSharing: undefined,
     openSettings: undefined,
     hangup: undefined,
@@ -77,15 +93,6 @@ function MemberVisibilityStory({
     participantCount: 2,
     debugTileLayout: false,
     tileStoreGeneration: undefined,
-    audioOptions: [],
-    audioOutputOptions: [],
-    selectedAudioOutput: undefined,
-    selectAudioOutputOption: undefined,
-    videoOptions: [],
-    selectedAudio: undefined,
-    selectedVideo: undefined,
-    selectAudioButtonOption: undefined,
-    selectVideoButtonOption: undefined,
   });
 
   useEffect(() => {
@@ -185,7 +192,6 @@ function PreviewTile({
     >
       <video
         ref={videoRef}
-        className={camera ? undefined : styles.spotlightItem}
         data-background="transparent"
         data-video-enabled="true"
         aria-hidden="false"

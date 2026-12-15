@@ -114,7 +114,11 @@ widgetTest("Sharing screen in group call", async ({ addUser, browserName }) => {
     const frame = alice.page
       .locator('iframe[title="Element Call"]')
       .contentFrame();
-    await expect(frame.getByRole("radio", { name: "Grid" })).toBeChecked();
+    await frame.getByRole("button", { name: "Adjust view" }).click();
+    await expect(
+      frame.getByRole("menuitemradio", { name: "Grid" }),
+    ).toBeChecked();
+    await frame.getByRole("menu").press("Escape");
   }
 
   // The spotlight only contains shares; cameras remain in the participant rail.
@@ -186,7 +190,11 @@ widgetTest("Sharing screen in group call", async ({ addUser, browserName }) => {
       .locator('iframe[title="Element Call"]')
       .contentFrame();
 
-    await expect(frame.getByRole("radio", { name: "Spotlight" })).toBeChecked();
+    await frame.getByRole("button", { name: "Adjust view" }).click();
+    await expect(
+      frame.getByRole("menuitemradio", { name: "Spotlight" }),
+    ).toBeChecked();
+    await frame.getByRole("menu").press("Escape");
   }
   // Hiding the member rail also hides the speaker preview, without removing
   // the shared video or changing the media model.

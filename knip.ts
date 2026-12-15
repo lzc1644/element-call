@@ -14,7 +14,9 @@ export default {
       "vite-embedded.config.ts",
       "vite-sdk.config.ts",
       "vite-sdk-dev.config.ts",
+      "vite-widget-rtc-sdk.config.ts",
       "vite-sdk-target-based-on-call-view-model.config.ts",
+      "vite-widget-rtc-sdk-dev.config.ts",
       "vite-component.config.ts",
       "vite-component-dev.config.ts",
     ],
@@ -35,8 +37,6 @@ export default {
     "src/state/ServiceInterruptionsViewModel.ts",
   ],
   ignoreDependencies: [
-    // Used in CSS
-    "normalize.css",
     // Used for its global type declarations
     "@types/grecaptcha",
     "@types/sdp-transform",

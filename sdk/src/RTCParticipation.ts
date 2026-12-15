@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { type MatrixClient, type Room } from "matrix-js-sdk";
+import { type MatrixClient } from "matrix-js-sdk";
 import { type Logger } from "matrix-js-sdk/lib/logger";
 import {
   type MatrixRTCSession as JsSdkRTCSession,
@@ -13,10 +13,9 @@ import {
   MembershipManagerEvent,
   type Transport,
 } from "matrix-js-sdk/lib/matrixrtc";
-import { type IMembershipManager } from "matrix-js-sdk/lib/matrixrtc/IMembershipManager";
 import { type CallMembershipIdentityParts } from "matrix-js-sdk/lib/matrixrtc/EncryptionManager";
+import { type IMembershipManager } from "matrix-js-sdk/lib/matrixrtc/IMembershipManager";
 import { deepCompare } from "matrix-js-sdk/lib/utils";
-import { v4 as uuidv4 } from "uuid";
 import {
   combineLatest,
   distinctUntilChanged,
@@ -27,33 +26,23 @@ import {
   Observable,
   scan,
 } from "rxjs";
+import { v4 as uuidv4 } from "uuid";
 
-import { defaultSessionTimings, MatrixRTCMode } from "./config";
-import { E2eeType } from "./encryption";
-import { type Behavior } from "./reactive/Behavior";
-import { type ObservableScope } from "./reactive/ObservableScope";
-import { generateItems } from "./reactive/observable";
-import { mapScoped } from "./utils/mapScoped";
 import {
+  type ParticipationSlot,
   type DataMessage,
   type LocalRTCMember,
   type ParticipationState,
   type RemoteRTCMember,
-  type RTCMember,
   type RTCParticipation,
   type RTCParticipationOptions,
-  type RTCSlot,
   type RTCSlotOptions,
 } from "./api";
-import {
-  type MediaBackend,
-  type MediaBackendContext,
-  type MediaKey,
-} from "./media-backend/api";
-import { createLivekitBackend } from "./media-backend/livekit/LivekitBackend";
-import { findRemotePublishLivekitTransport } from "./media-backend/livekit/RemotePublishTransport";
+import { defaultSessionTimings, MatrixRTCMode } from "./config";
+import { E2eeType } from "./encryption";
 import { createHomeserverConnected$ } from "./matrixrtc/HomeserverConnected";
 import { joinJsSdkSession } from "./matrixrtc/joinJsSdkSession";
+import { createKeyRotationSuppressed$ } from "./matrixrtc/JsRtcSessionBehaviors";
 import {
   createLocalMembership$,
   type PreparedTransport,
@@ -63,19 +52,47 @@ import {
   createLocalRTCMember,
   createRemoteRTCMember,
 } from "./matrixrtc/Members";
-import { createKeyRotationSuppressed$ } from "./matrixrtc/JsRtcSessionBehaviors";
 import { type TransportRegistry } from "./matrixrtc/Transports";
+import {
+  type MediaBackend,
+  type MediaBackendContext,
+  type MediaKey,
+} from "./media-backend/api";
+import { createLivekitBackend } from "./media-backend/livekit/LivekitBackend";
+import { findRemotePublishLivekitTransport } from "./media-backend/livekit/RemotePublishTransport";
 import { participationState } from "./participationState";
+import { generateItems } from "./reactive/observable";
+import { type ObservableScope } from "./reactive/ObservableScope";
+import { mapScoped } from "./utils/mapScoped";
 
-/** What the slot lends a participation. */
+/** What is needed for our own participation. */
 export interface ParticipationDeps {
-  client: MatrixClient;
-  room: Room;
-  slot: RTCSlot;
+  client: Pick<
+    MatrixClient,
+    // Our own membership identity
+    | "getUserId"
+    | "getDeviceId"
+    // Local transport discovery
+    | "getDomain"
+    | "getRTCTransports"
+    // LiveKit auth: `getOpenIdToken` for the JWT service flow, `getLivekitToken`
+    // for the client-server API flow (MSC4195), `delegateDelayedLeave` and
+    // `baseUrl` for the delayed leave delegation and its probe
+    | "getOpenIdToken"
+    | "getLivekitToken"
+    | "delegateDelayedLeave"
+    | "baseUrl"
+    // Homeserver connection: whether the client is syncing
+    | "getSyncState"
+    // `on`/`off`, to listen for:
+    // - `ClientEvent.Sync` (homeserver connection)
+    | "on"
+    | "off"
+  >;
+  slot: ParticipationSlot;
   jsSdkSession: JsSdkRTCSession;
-  members$: Behavior<RTCMember[]>;
   transports: TransportRegistry;
-  slotOptions: Pick<RTCSlotOptions, "matrixRTCMode" | "encryptionSystem">;
+  slotOptions: RTCSlotOptions;
   logger: Logger;
 }
 
@@ -94,16 +111,19 @@ export function createRTCParticipation(
   scope: ObservableScope,
   {
     client,
-    room,
     slot,
     jsSdkSession,
-    members$,
     transports,
-    slotOptions: { matrixRTCMode, encryptionSystem },
+    slotOptions: { encryptionSystem },
     logger: parentLogger,
   }: ParticipationDeps,
   options: RTCParticipationOptions,
 ): ParticipationInternals {
+  const { matrixRTCMode } = options;
+  const { roomId, members$ } = slot;
+  // The full `{application}#{id}`, which the auth service and the other
+  // members key the media room on
+  const slotId = jsSdkSession.slotId;
   const logger = parentLogger.getChild("[RTCParticipation]");
   const userId = client.getUserId()!;
   const deviceId = client.getDeviceId()!;
@@ -122,8 +142,8 @@ export function createRTCParticipation(
   };
 
   const backend = createBackend(scope, client, options, {
-    roomId: room.roomId,
-    slotId: jsSdkSession.slotId,
+    roomId,
+    slotId,
     ownMembershipIdentity,
     publish: options.publish,
     encryptionSystem,
@@ -144,8 +164,8 @@ export function createRTCParticipation(
           // to come back later rather than wait in a half-working lobby
           memberships: jsSdkSession.memberships,
           ownMembershipIdentity,
-          roomId: room.roomId,
-          slotId: jsSdkSession.slotId,
+          roomId,
+          slotId,
           logger,
         })
       : null;
@@ -175,20 +195,15 @@ export function createRTCParticipation(
       timings.syncDisconnectGracePeriodMs,
     ),
     joinMatrixRTC: (transport, delayedLeave) =>
-      joinJsSdkSession(
-        room.roomId,
-        jsSdkSession,
-        ownMembershipIdentity,
-        transport,
-        {
-          encryptMedia: encryptionSystem.kind !== E2eeType.NONE,
-          matrixRTCMode,
-          sendNotificationType: options.sendNotificationType,
-          applicationData: options.applicationData,
-          timings,
-          delayedLeave,
-        },
-      ),
+      joinJsSdkSession(roomId, jsSdkSession, ownMembershipIdentity, transport, {
+        encryptMedia: encryptionSystem.kind !== E2eeType.NONE,
+        matrixRTCMode,
+        sendNotificationType: options.sendNotificationType,
+        callIntent: options.callIntent,
+        applicationData: options.applicationData,
+        timings,
+        delayedLeave,
+      }),
     membershipManagerError$: fromEvent(
       jsSdkSession,
       MatrixRTCSessionEvent.MembershipManagerError,
@@ -314,7 +329,13 @@ export function createRTCParticipation(
 /** The host's backend, or LiveKit configured from the participation options. */
 function createBackend(
   scope: ObservableScope,
-  client: MatrixClient,
+  client: Pick<
+    MatrixClient,
+    // LiveKit auth: `getOpenIdToken` for the JWT service flow, `getLivekitToken`
+    // for the client-server API flow (MSC4195), `delegateDelayedLeave` and
+    // `baseUrl` for the delayed leave delegation and its probe
+    "getOpenIdToken" | "getLivekitToken" | "delegateDelayedLeave" | "baseUrl"
+  >,
   { backend, mediaQuality }: RTCParticipationOptions,
   context: MediaBackendContext,
 ): MediaBackend {

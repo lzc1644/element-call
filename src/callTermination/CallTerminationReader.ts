@@ -6,6 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import { type RTCSlot } from "@element-hq/matrixrtc-sdk";
 import {
   type IRoomTimelineData,
   type MatrixClient,
@@ -19,7 +20,6 @@ import {
   MatrixRTCSessionEvent,
   type MatrixRTCSession,
 } from "matrix-js-sdk/lib/matrixrtc";
-import { type RTCSlot } from "@element-hq/matrixrtc-sdk";
 import { combineLatest, map, Observable, of, Subject, switchMap } from "rxjs";
 
 import {
@@ -28,8 +28,8 @@ import {
   parseCallTerminationEvent,
   type TerminationEvent,
 } from ".";
-import { CALL_CONTROL_KEY } from "./CallModeration";
 import { type ObservableScope } from "../state/ObservableScope";
+import { CALL_CONTROL_KEY } from "./CallModeration";
 
 /**
  * A sender which has just left may still have a termination event in flight.
@@ -43,6 +43,7 @@ const DEPARTED_EVENT_CLOCK_SKEW_MS = 5_000;
 const MAX_PENDING_EVENT_IDS = 256;
 const MAX_EMITTED_EVENT_IDS = 256;
 const MAX_DEPARTED_MEMBERSHIPS = 256;
+const MODERATION_MAX_AGE_MS = 30_000;
 
 type ObservedMembership = {
   userId: string;
@@ -54,9 +55,17 @@ function isPositiveFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
+type TerminationRoom = Pick<MatrixRoom, "roomId" | "on" | "off">;
+type TerminationEventClient = Pick<
+  MatrixClient,
+  "on" | "off" | "decryptEventIfNeeded"
+>;
+type TerminationClient = TerminationEventClient &
+  Pick<MatrixClient, "getUserId" | "getDeviceId">;
+
 export type CallTerminationSource =
   | MatrixRTCSession
-  | { room: MatrixRoom; slot: RTCSlot };
+  | { room: TerminationRoom; slot: Pick<RTCSlot, "roomId" | "members$"> };
 
 interface TerminationMembership {
   userId: string;
@@ -83,14 +92,18 @@ export class CallTerminationReader {
   private readonly moderationSubject$ = new Subject<{
     content: unknown;
     sender: string;
-    timestamp: number;
+    requiresConfirmation: boolean;
   }>();
   public readonly moderation$ = this.moderationSubject$.asObservable();
   private readonly emittedEventIds = new Set<string>();
-  private readonly liveEventIds = new Set<string>();
+  private readonly liveEvents = new Map<
+    string,
+    { receivedAt: number; ageMs: number | undefined }
+  >();
   private readonly observedMemberships = new Map<string, ObservedMembership>();
   private localJoinedAt: number | undefined;
-  private readonly room: MatrixRoom;
+  private readonly room: TerminationRoom;
+  private readonly eventClient: TerminationEventClient;
 
   /**
    * Emits an admitted termination, including another device on this account
@@ -101,9 +114,10 @@ export class CallTerminationReader {
   public constructor(
     private readonly scope: ObservableScope,
     source: CallTerminationSource,
-    private readonly client: MatrixClient,
+    private readonly client: TerminationClient,
   ) {
     this.room = source.room;
+    this.eventClient = "slot" in source ? client : source.room.client;
     terminationMemberships$(source)
       .pipe(scope.bind())
       .subscribe((memberships) => this.observeMemberships(memberships));
@@ -116,9 +130,9 @@ export class CallTerminationReader {
       this.room.off(MatrixRoomEvent.Timeline, this.handleTimelineEvent),
     );
 
-    this.room.client.on(MatrixEventEvent.Decrypted, this.handleDecryptedEvent);
+    this.eventClient.on(MatrixEventEvent.Decrypted, this.handleDecryptedEvent);
     this.scope.onEnd(() =>
-      this.room.client.off(
+      this.eventClient.off(
         MatrixEventEvent.Decrypted,
         this.handleDecryptedEvent,
       ),
@@ -203,14 +217,14 @@ export class CallTerminationReader {
       isCallModerationEvent(event) ||
       event.isEncrypted()
     ) {
-      this.rememberLiveEvent(eventId);
+      this.rememberLiveEvent(eventId, event);
       this.handleTerminationEvent(event);
     }
   };
 
   private handleDecryptedEvent = (event: MatrixEvent): void => {
     const eventId = event.getId();
-    if (!eventId || !this.liveEventIds.has(eventId)) return;
+    if (!eventId || !this.liveEvents.has(eventId)) return;
     this.handleTerminationEvent(event);
   };
 
@@ -235,13 +249,23 @@ export class CallTerminationReader {
 
     if (isCallModerationEvent(event) && !isCallTerminationEvent(event)) {
       if (event.isBeingDecrypted() || event.isDecryptionFailure()) return;
-      this.liveEventIds.delete(eventId);
-      if (event.isState() || event.isRedacted()) return;
+      const receipt = this.liveEvents.get(eventId);
+      this.liveEvents.delete(eventId);
+      if (
+        !receipt ||
+        event.isState() ||
+        event.isRedacted() ||
+        !Number.isSafeInteger(event.getTs()) ||
+        event.getTs() <= 0 ||
+        performance.now() - receipt.receivedAt + (receipt.ageMs ?? 0) >
+          MODERATION_MAX_AGE_MS
+      )
+        return;
       this.rememberEmittedEvent(eventId);
       this.moderationSubject$.next({
         content: event.getContent()[CALL_CONTROL_KEY],
         sender,
-        timestamp: event.getTs(),
+        requiresConfirmation: receipt.ageMs === undefined,
       });
       return;
     }
@@ -252,11 +276,11 @@ export class CallTerminationReader {
       // the live-event or participant checks below.
       if (event.isDecryptionFailure()) return;
       if (!event.isEncrypted()) {
-        this.liveEventIds.delete(eventId);
+        this.liveEvents.delete(eventId);
         return;
       }
       if (event.isBeingDecrypted()) return;
-      void room.client
+      void this.eventClient
         .decryptEventIfNeeded(event)
         .catch((error) =>
           logger.warn(`Failed to decrypt termination event ${eventId}`, error),
@@ -269,7 +293,7 @@ export class CallTerminationReader {
     const termination = parseCallTerminationEvent(event);
     if (!termination) {
       logger.warn(`Invalid termination event content from ${sender}`);
-      this.liveEventIds.delete(eventId);
+      this.liveEvents.delete(eventId);
       return;
     }
 
@@ -277,7 +301,7 @@ export class CallTerminationReader {
       this.localJoinedAt !== undefined &&
       event.getTs() < this.localJoinedAt
     ) {
-      this.liveEventIds.delete(eventId);
+      this.liveEvents.delete(eventId);
       return;
     }
 
@@ -285,7 +309,7 @@ export class CallTerminationReader {
       logger.warn(
         `Ignoring termination event from an unobserved participant ${sender}`,
       );
-      this.liveEventIds.delete(eventId);
+      this.liveEvents.delete(eventId);
       return;
     }
 
@@ -293,7 +317,7 @@ export class CallTerminationReader {
 
     // Mark only after every admission check succeeds. A pass which is still
     // decrypting must be allowed to re-enter this path.
-    this.liveEventIds.delete(eventId);
+    this.liveEvents.delete(eventId);
     this.rememberEmittedEvent(eventId);
     this.terminationSubject$.next(termination);
   };
@@ -328,12 +352,20 @@ export class CallTerminationReader {
     );
   }
 
-  private rememberLiveEvent(eventId: string): void {
-    this.liveEventIds.add(eventId);
-    while (this.liveEventIds.size > MAX_PENDING_EVENT_IDS) {
-      const oldestEventId = this.liveEventIds.keys().next().value;
+  private rememberLiveEvent(eventId: string, event: MatrixEvent): void {
+    if (this.liveEvents.has(eventId)) return;
+    const age = event.getAge();
+    this.liveEvents.set(eventId, {
+      receivedAt: performance.now(),
+      ageMs:
+        age !== undefined && Number.isSafeInteger(age)
+          ? Math.max(0, age)
+          : undefined,
+    });
+    while (this.liveEvents.size > MAX_PENDING_EVENT_IDS) {
+      const oldestEventId = this.liveEvents.keys().next().value;
       if (oldestEventId === undefined) break;
-      this.liveEventIds.delete(oldestEventId);
+      this.liveEvents.delete(oldestEventId);
     }
   }
 

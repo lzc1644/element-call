@@ -5,17 +5,17 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { expect, it } from "vitest";
 import { BehaviorSubject } from "rxjs";
+import { expect, it } from "vitest";
 
-import { SpotlightTileViewModel } from "./TileViewModel";
-import { constant } from "./Behavior";
-import { type MediaViewModel } from "./media/MediaViewModel";
 import {
   mockRemoteScreenShare,
   mockRtcMembership,
   testScope,
 } from "../utils/test";
+import { constant } from "./Behavior";
+import { type MediaViewModel } from "./media/MediaViewModel";
+import { SpotlightTileViewModel } from "./TileViewModel";
 
 it("keeps the selected share on list updates and falls back when it ends", () => {
   const alice = share("@alice:example.org");
