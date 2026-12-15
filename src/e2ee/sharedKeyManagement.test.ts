@@ -67,6 +67,28 @@ describe("useRoomEncryptionSystem", () => {
     localStorage.clear();
   });
 
+  test("uses Element X's per-participant keys before the widget receives room encryption state", () => {
+    window.location.hash = `#?widgetId=call&parentUrl=https://call.example.org&roomId=${encodeURIComponent(roomId)}&perParticipantE2EE=true`;
+
+    const { result, rerender } = renderHook(useRoomEncryptionSystem, {
+      initialProps: roomId,
+    });
+    expect(result.current.kind).toBe(E2eeType.PER_PARTICIPANT);
+
+    rerender(otherRoomId);
+    expect(result.current.kind).toBe(E2eeType.NONE);
+  });
+
+  test.each([
+    "perParticipantE2EE=true",
+    "widgetId=call&parentUrl=https://call.example.org&perParticipantE2EE=false",
+  ])("keeps an unencrypted call unencrypted with %s", (params) => {
+    window.location.hash = `#?roomId=${encodeURIComponent(roomId)}&${params}`;
+
+    const { result } = renderHook(() => useRoomEncryptionSystem(roomId));
+    expect(result.current.kind).toBe(E2eeType.NONE);
+  });
+
   test("picks up a key saved for the room after it rendered", () => {
     const { result } = renderHook(() => useRoomEncryptionSystem(roomId));
     expect(result.current).toEqual({ kind: E2eeType.NONE });

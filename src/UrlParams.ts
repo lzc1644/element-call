@@ -112,6 +112,8 @@ export interface UrlProperties {
    * Whether to use end-to-end encryption.
    */
   e2eEnabled: boolean;
+  /** The widget host requested per-participant media keys for this room. */
+  perParticipantE2EE: boolean;
   /**
    * E2EE password
    */
@@ -266,6 +268,7 @@ export const componentProperties: UrlProperties = {
   posthogApiHost: null,
   posthogApiKey: null,
   e2eEnabled: true,
+  perParticipantE2EE: false,
   password: null,
   viaServers: null,
   homeserver: null,
@@ -339,6 +342,8 @@ export const computeUrlParams = (search = "", hash = ""): UrlParams => {
     sentryDsn: parser.getParam("sentryDsn"),
     sentryEnvironment: parser.getParam("sentryEnvironment"),
     e2eEnabled: parser.getFlagParam("enableE2EE", true),
+    perParticipantE2EE:
+      isWidget && parser.getParam("perParticipantE2EE") === "true",
   };
 
   const configuration: Partial<UrlConfiguration> = {

@@ -91,7 +91,8 @@ export { type EncryptionSystem } from "@element-hq/matrixrtc-sdk";
 
 export function useRoomEncryptionSystem(roomId: string): EncryptionSystem {
   const { client } = useClient();
-  const { roomId: paramsRoomId, password } = useUrlParams();
+  const { roomId: paramsRoomId, password, perParticipantE2EE } = useUrlParams();
+  const hostRequestsEncryption = paramsRoomId === roomId && perParticipantE2EE;
 
   const [storedPassword] = useRoomSharedKey(
     roomId,
@@ -106,10 +107,11 @@ export function useRoomEncryptionSystem(roomId: string): EncryptionSystem {
         kind: E2eeType.SHARED_KEY,
         secret: storedPassword,
       };
-    if (room.hasEncryptionStateEvent()) {
+    // Element X can start the call before the widget has applied m.room.encryption.
+    if (hostRequestsEncryption || room.hasEncryptionStateEvent()) {
       return { kind: E2eeType.PER_PARTICIPANT };
     }
     return { kind: E2eeType.NONE };
-  }, [room, storedPassword]);
+  }, [room, storedPassword, hostRequestsEncryption]);
   return e2eeSystem;
 }
