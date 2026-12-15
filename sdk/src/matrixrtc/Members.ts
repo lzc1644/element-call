@@ -66,6 +66,12 @@ export function createRTCMember(
         distinctUntilChanged(deepCompare),
       ),
     ),
+    matrixEventId$: scope.behavior(
+      membership$.pipe(
+        map((membership) => membership.eventId),
+        distinctUntilChanged(),
+      ),
+    ),
     displayName$: scope.behavior(
       metadata
         .createDisplayNameBehavior$(scope, userId)

@@ -25,11 +25,10 @@ pnpm build:sdk-target-based-on-call-view-model
 
 in the repository root. (`pnpm build:sdk` builds the `sdk/` package instead.)
 
-CI's `sdk` package (`build:sdk:production`, `build:sdk:development`, the
-`build-output-sdk` artifact and the `pr<N>-sdk` Netlify preview) is still this
-bundle, not the `sdk/` package, until its consumers have moved over.
-
-It will create `dist` containing the compiled js file, `matrixrtc-sdk.js`.
+The legacy command writes `dist/matrixrtc-sdk.js` with the existing
+`createMatrixRTCSdk` export. The official CI widget preview now builds
+`widget-rtc-sdk/` instead; use the legacy command for existing consumers
+of `matrixrtc-sdk.js`.
 
 This file needs to be hosted. Locally (via `npx serve -l 81234 --cors`) or on a remote server.
 

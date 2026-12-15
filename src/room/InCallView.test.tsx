@@ -20,10 +20,9 @@ import {
   render,
   type RenderResult,
 } from "@testing-library/react";
-import { BehaviorSubject } from "rxjs";
-import { type CallMembership } from "matrix-js-sdk/lib/matrixrtc";
+import { BehaviorSubject, NEVER } from "rxjs";
 import { BrowserRouter } from "react-router-dom";
-import { type MatrixClient, type Room } from "matrix-js-sdk";
+import { type CallMembership } from "matrix-js-sdk/lib/matrixrtc";
 import { TooltipProvider } from "@vector-im/compound-web";
 import userEvent from "@testing-library/user-event";
 import useMeasure from "react-use-measure";
@@ -33,7 +32,6 @@ import {
   mockMediaDevices,
   mockMuteStates,
   mockRtcMembership,
-  type MockRTCSession,
   mockRTCSlot,
   mockRTCMember,
   testScope,
@@ -58,7 +56,11 @@ import { ReactionsSenderProvider } from "../reactions/useReactionsSender";
 import { useRoomEncryptionSystem } from "../e2ee/sharedKeyManagement";
 import { MemberAudioRenderer } from "../tracks/MemberAudioRenderer";
 import type * as MatrixRTCSdk from "@element-hq/matrixrtc-sdk";
-import { constant, type ObservableScope } from "@element-hq/matrixrtc-sdk";
+import {
+  type Behavior,
+  constant,
+  type RTCSlot,
+} from "@element-hq/matrixrtc-sdk";
 import { MediaDevicesContext } from "../MediaDevicesContext";
 import { type MediaDevices as ECMediaDevices } from "../state/MediaDevices";
 import { AppBar } from "../AppBar";
@@ -89,12 +91,6 @@ vi.mock("../tile/GridTile");
 vi.mock("../tile/SpotlightTile");
 vi.mock("../e2ee/sharedKeyManagement");
 vi.mock("../tracks/MemberAudioRenderer");
-// ActiveCall builds the slot itself; the view is what these tests are about
-const createRTCSlotMock = vi.hoisted(() => vi.fn());
-vi.mock("@element-hq/matrixrtc-sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof MatrixRTCSdk>()),
-  createRTCSlot: createRTCSlotMock,
-}));
 vi.mock("react-use-measure", () => ({
   default: vi.fn(() => [(): void => {}, {}]),
 }));
@@ -107,7 +103,6 @@ const matrixInfo = {
   avatarUrl: "",
   roomId: "",
   roomName: "",
-  roomAlias: null,
   roomAvatar: null,
   e2eeSystem: { kind: E2eeType.NONE },
 } satisfies MatrixInfo;
@@ -127,6 +122,25 @@ function pointerEvent(
   return event;
 }
 
+// The view is what these tests are about, so the slot is a stand-in
+function mockSlot(roomId: string): RTCSlot {
+  return mockRTCSlot(testScope(), {
+    roomId,
+    localMember$: constant(
+      mockRTCMember(true, {
+        membership: localRtcMember,
+        tracks$: constant([]),
+      }),
+    ),
+    remoteMembers$: constant([
+      mockRTCMember(false, {
+        membership: aliceRtcMember,
+        tracks$: constant([]),
+      }),
+    ]),
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(useMeasure).mockReturnValue([
@@ -135,24 +149,6 @@ beforeEach(() => {
     (): void => {},
   ]);
 
-  createRTCSlotMock.mockImplementation(
-    (scope: ObservableScope, _client: MatrixClient, room: Room) =>
-      mockRTCSlot(scope, {
-        roomId: room.roomId,
-        localMember$: constant(
-          mockRTCMember(true, {
-            membership: localRtcMember,
-            tracks$: constant([]),
-          }),
-        ),
-        remoteMembers$: constant([
-          mockRTCMember(false, {
-            membership: aliceRtcMember,
-            tracks$: constant([]),
-          }),
-        ]),
-      }),
-  );
   // MemberAudioRenderer is tested separately.
   (
     MemberAudioRenderer as MockedFunction<typeof MemberAudioRenderer>
@@ -165,33 +161,29 @@ interface CreateInCallViewArgs {
   mediaDevices?: ECMediaDevices;
   initialRtcMemberships?: CallMembership[];
   callViewModelOptions?: Partial<CallViewModelOptions>;
+  viewSize$?: Behavior<{ width: number; height: number }>;
   /** If true, wraps the rendered tree in an AppBar provider */
   withAppBar?: boolean;
   root?: HTMLElement;
   footerVisibility$?: BehaviorSubject<boolean>;
 }
 function createInCallView(args: CreateInCallViewArgs = {}): RenderResult & {
-  rtcSession: MockRTCSession;
   vm: CallViewModel;
 } {
   const mediaDevices = args.mediaDevices ?? mockMediaDevices({});
   const muteState = mockMuteStates();
-  const { vm, footerVm, developerSettingsVm, rtcSession } =
+  const { vm, footerVm, developerSettingsVm, matrixRoom, client } =
     getBasicCallViewModelEnvironment(
       [local, alice],
       args.initialRtcMemberships,
       mediaDevices,
       args.callViewModelOptions,
+      args.viewSize$,
     );
-
-  rtcSession.joined = true;
-  const room = rtcSession.room;
-  const client = room.client;
 
   const inCallView = (
     <InCallView
       client={client}
-      rtcSession={rtcSession.asMockedSession()}
       muteStates={muteState}
       vm={vm}
       footerVm={{
@@ -200,7 +192,7 @@ function createInCallView(args: CreateInCallViewArgs = {}): RenderResult & {
       }}
       developerSettingsVm={developerSettingsVm}
       matrixInfo={matrixInfo}
-      matrixRoom={room}
+      matrixRoom={matrixRoom}
       onShareClick={null}
     />
   );
@@ -210,10 +202,7 @@ function createInCallView(args: CreateInCallViewArgs = {}): RenderResult & {
   const renderResult = render(
     <BrowserRouter>
       <MediaDevicesContext value={mediaDevices}>
-        <ReactionsSenderProvider
-          vm={vm}
-          rtcSession={rtcSession.asMockedSession()}
-        >
+        <ReactionsSenderProvider vm={vm} room={matrixRoom} client={client}>
           <TooltipProvider>
             <RootElementProvider value={args.root ?? null}>
               {content}
@@ -225,7 +214,6 @@ function createInCallView(args: CreateInCallViewArgs = {}): RenderResult & {
   );
   return {
     ...renderResult,
-    rtcSession,
     vm,
   };
 }
@@ -238,19 +226,19 @@ describe("InCallView", () => {
     });
 
     it("renders the PiP tile in the media area when the host shrinks the call", () => {
-      const windowSize$ = new BehaviorSubject({ width: 1000, height: 800 });
+      const viewSize$ = new BehaviorSubject({ width: 1000, height: 800 });
       vi.mocked(SpotlightTile).mockImplementation(({ className }) => (
         <div className={className} data-testid="pip-tile" />
       ));
       try {
         const { vm, container, getByTestId, queryByTestId } = createInCallView({
-          callViewModelOptions: { windowSize$ },
+          viewSize$,
         });
         const call = container.querySelector("[data-layout]")!;
         expect(call).not.toHaveAttribute("data-layout", "pip");
 
         for (let cycle = 0; cycle < 2; cycle++) {
-          act(() => windowSize$.next({ width: 300, height: 300 }));
+          act(() => viewSize$.next({ width: 300, height: 300 }));
           expect(call).toHaveAttribute("data-layout", "pip");
           expect(call.querySelector(`.${styles.media} > .${styles.tile}`)).toBe(
             getByTestId("pip-tile"),
@@ -265,7 +253,7 @@ describe("InCallView", () => {
             showIndicators: false,
           });
 
-          act(() => windowSize$.next({ width: 1000, height: 800 }));
+          act(() => viewSize$.next({ width: 1000, height: 800 }));
           expect(call).not.toHaveAttribute("data-layout", "pip");
           expect(queryByTestId("pip-tile")).not.toBeInTheDocument();
           expect(call.querySelector(`.${styles.fixedGrid}`)).not.toBeNull();
@@ -361,9 +349,7 @@ describe("InCallView", () => {
           aliceRtcMember,
           bobRtcMember,
         ],
-        callViewModelOptions: {
-          windowSize$: constant({ width: 1000, height: 500 }),
-        },
+        viewSize$: constant({ width: 1000, height: 500 }),
       });
       act(() => vm.layoutSwitchVm$.value!.setLayout("spotlight"));
       const call = container.querySelector("[data-layout]")!;
@@ -475,41 +461,57 @@ function fakeLocalMedia(): MatrixRTCSdk.LocalMedia {
   };
 }
 
+function renderActiveCall(): RenderResult & { slot: RTCSlot } {
+  const { client, matrixRoom } = getBasicRTCSession([local, alice]);
+  const slot = mockSlot(matrixRoom.roomId);
+  const result = render(
+    <BrowserRouter>
+      <MediaDevicesContext value={mockMediaDevices({})}>
+        <BackgroundEffectsProvider
+          effects={createAppBackgroundEffects(testScope())}
+        >
+          <TooltipProvider>
+            <ActiveCall
+              client={client}
+              slot={slot}
+              sentCallNotification$={NEVER}
+              matrixRoom={matrixRoom}
+              muteStates={mockMuteStates()}
+              matrixInfo={matrixInfo}
+              onShareClick={null}
+              e2eeSystem={{ kind: E2eeType.NONE }}
+              media={fakeLocalMedia()}
+              onLeft={(): void => {}}
+            />
+          </TooltipProvider>
+        </BackgroundEffectsProvider>
+      </MediaDevicesContext>
+    </BrowserRouter>,
+  );
+  return { ...result, slot };
+}
+
 describe("ActiveCall", () => {
   it("creates the view models and renders the end-call menu", async () => {
     const user = userEvent.setup();
-    const mediaDevices = mockMediaDevices({});
-    const { rtcSession, matrixRoom } = getBasicRTCSession([local, alice]);
-    const { findByRole } = render(
-      <BrowserRouter>
-        <MediaDevicesContext value={mediaDevices}>
-          <BackgroundEffectsProvider
-            effects={createAppBackgroundEffects(testScope())}
-          >
-            <TooltipProvider>
-              <ActiveCall
-                client={matrixRoom.client}
-                rtcSession={rtcSession.asMockedSession()}
-                matrixRoom={matrixRoom}
-                muteStates={mockMuteStates()}
-                matrixInfo={matrixInfo}
-                onShareClick={null}
-                e2eeSystem={{ kind: E2eeType.NONE }}
-                media={fakeLocalMedia()}
-                onLeft={(): void => {}}
-              />
-            </TooltipProvider>
-          </BackgroundEffectsProvider>
-        </MediaDevicesContext>
-      </BrowserRouter>,
-    );
-
+    const { findByRole } = renderActiveCall();
     const endCallButton = await findByRole("button", { name: "End call" });
     expect(endCallButton).toBeVisible();
     await user.click(endCallButton);
     expect(
       await findByRole("menuitem", { name: "End for everyone" }),
     ).toBeVisible();
+  });
+
+  it("leaves the slot once gone, so that the next call can join it", async () => {
+    const { findByTestId, unmount, slot } = renderActiveCall();
+    await findByTestId("incall_end_call_menu");
+    expect(slot.join).toHaveBeenCalled();
+    const participation = slot.participation$.value!;
+    expect(participation.leave).not.toHaveBeenCalled();
+
+    unmount();
+    expect(participation.leave).toHaveBeenCalled();
   });
 
   it("lays the call out for the size of its root element", async () => {
@@ -534,7 +536,7 @@ describe("ActiveCall", () => {
 
     try {
       const mediaDevices = mockMediaDevices({});
-      const { rtcSession, matrixRoom } = getBasicRTCSession([local, alice]);
+      const { client, matrixRoom } = getBasicRTCSession([local, alice]);
       const { findByTestId, container } = render(
         <BrowserRouter>
           <RootElementProvider value={root}>
@@ -544,8 +546,9 @@ describe("ActiveCall", () => {
               >
                 <TooltipProvider>
                   <ActiveCall
-                    client={matrixRoom.client}
-                    rtcSession={rtcSession.asMockedSession()}
+                    client={client}
+                    slot={mockSlot(matrixRoom.roomId)}
+                    sentCallNotification$={NEVER}
                     matrixRoom={matrixRoom}
                     muteStates={mockMuteStates()}
                     matrixInfo={matrixInfo}

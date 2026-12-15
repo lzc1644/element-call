@@ -7,7 +7,6 @@ Please see LICENSE in the repository root for full details.
 
 import { useEffect, useState } from "react";
 import { constant, type LocalMedia } from "@element-hq/matrixrtc-sdk";
-import { map } from "rxjs";
 
 import { useMediaDevices } from "../MediaDevicesContext";
 import { type MuteStates } from "../state/MuteStates";
@@ -40,9 +39,7 @@ export function usePrejoinMedia(
         muteStates,
         devices,
         captureSettings(),
-        scope.behavior(
-          backgroundEffectsState$.pipe(map((state) => state.processor)),
-        ),
+        backgroundEffectsState$,
       ),
     );
     return (): void => scope.end();

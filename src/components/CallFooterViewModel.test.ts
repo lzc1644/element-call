@@ -8,12 +8,18 @@ Please see LICENSE in the repository root for full details.
 import { describe, expect, it, vi } from "vitest";
 import { BehaviorSubject } from "rxjs";
 
-import { testScope, mockMuteStates, mockMediaDevices } from "../utils/test";
+import {
+  testScope,
+  mockMuteStates,
+  mockMediaDevices,
+  mockVideoTrack,
+} from "../utils/test";
 import { constant } from "../state/Behavior";
 import {
   type CallViewModel,
   type CallTerminationState,
 } from "../state/CallViewModel/CallViewModel";
+import { type BackgroundEffectsState } from "../state/BackgroundEffects";
 import type { Layout } from "../state/layout-types";
 import { type SpotlightTileViewModel } from "../state/TileViewModel";
 import type { DeviceLabel } from "../state/MediaDevices";
@@ -30,17 +36,6 @@ vi.mock("../Platform", () => ({
   },
 }));
 
-// The SDK's own check needs WebGL and canvas APIs jsdom does not have.
-const sdkSupportMock = vi.hoisted(() => vi.fn(() => false));
-vi.mock("@livekit/track-processors", () => ({
-  supportsBackgroundProcessors: (): boolean => sdkSupportMock(),
-}));
-
-const outputSelectionMock = vi.hoisted(() => vi.fn(() => true));
-vi.mock("livekit-client", () => ({
-  supportsAudioOutputSelection: (): boolean => outputSelectionMock(),
-}));
-
 /**
  * Returns the minimum set of CallViewModel fields required by
  * createCallFooterViewModel, with all other properties stubbed to
@@ -51,6 +46,7 @@ function buildMinimalCallViewModel(layout: Layout): CallViewModel {
     layout$: constant(layout),
     spotlightExpanded$: constant(false),
     toggleSpotlightExpanded$: constant(null),
+    camera$: constant(undefined),
     edgeToEdge$: constant(false),
     showHeader$: constant(false),
     hangup: (): void => {},
@@ -84,26 +80,21 @@ const pipLayout: Layout = {
   spotlight: {} as SpotlightTileViewModel,
 };
 
-const twoMicsAndOneCamMediaDevices = mockMediaDevices({
-  audioInput: {
-    available$: constant(
-      new Map<string, DeviceLabel>([
-        ["mic1", { type: "number", number: 1 }],
-        ["mic2", { type: "name", name: "Microphone 2" }],
-      ]),
-    ),
-    selected$: constant(undefined),
-    select: vi.fn(),
-  },
-  videoInput: {
-    available$: constant(
-      new Map<string, DeviceLabel>([
-        ["cam1", { type: "name", name: "Camera 1" }],
-      ]),
-    ),
-    selected$: constant(undefined),
-    select: vi.fn(),
-  },
+const pipeline = constant<BackgroundEffectsState>({
+  supported: true,
+  processor: undefined,
+});
+
+const oneOfEach = {
+  available$: constant(
+    new Map<string, DeviceLabel>([["1", { type: "number", number: 1 }]]),
+  ),
+  selected$: constant(undefined),
+  select: vi.fn(),
+};
+const devices = mockMediaDevices({
+  audioInput: oneOfEach,
+  videoInput: oneOfEach,
 });
 
 describe("createCallFooterViewModel", () => {
@@ -117,6 +108,7 @@ describe("createCallFooterViewModel", () => {
       callModel,
       mockMuteStates(),
       mockMediaDevices({}),
+      pipeline,
       undefined,
       { showControls: true, header: HeaderStyle.Standard },
     );
@@ -140,6 +132,7 @@ describe("createCallFooterViewModel", () => {
       buildMinimalCallViewModel(gridLayout),
       mockMuteStates(),
       mockMediaDevices({}),
+      pipeline,
       /* reactionIdentifier */ undefined,
       { showControls: true, header: HeaderStyle.Standard },
     );
@@ -153,6 +146,7 @@ describe("createCallFooterViewModel", () => {
       buildMinimalCallViewModel(gridLayout),
       mockMuteStates(),
       mockMediaDevices({}),
+      pipeline,
       /* reactionIdentifier */ undefined,
       { showControls: true, header: HeaderStyle.Standard },
     );
@@ -168,6 +162,7 @@ describe("createCallFooterViewModel", () => {
       buildMinimalCallViewModel(pipLayout),
       mockMuteStates(),
       mockMediaDevices({}),
+      pipeline,
       /* reactionIdentifier */ undefined,
       { showControls: true, header: HeaderStyle.Standard },
     );
@@ -175,176 +170,64 @@ describe("createCallFooterViewModel", () => {
     expect(vm.buttonSize$.value).toBe("md");
   });
 
-  describe("selectAudioOutputOption", () => {
-    function buildFooterVm(): ReturnType<typeof createCallFooterViewModel> {
-      platformMock.mockReturnValue("desktop");
-      return createCallFooterViewModel(
-        testScope(),
-        buildMinimalCallViewModel(gridLayout),
-        mockMuteStates(),
-        twoMicsAndOneCamMediaDevices,
-        /* reactionIdentifier */ undefined,
-        { showControls: true, header: HeaderStyle.Standard },
-      );
-    }
-
-    it("is withheld where the platform cannot route audio to a chosen device", () => {
-      outputSelectionMock.mockReturnValue(false);
-      expect(buildFooterVm().selectAudioOutputOption$.value).toBeUndefined();
-    });
-
-    it("is offered where the platform can route audio to a chosen device", () => {
-      outputSelectionMock.mockReturnValue(true);
-      expect(buildFooterVm().selectAudioOutputOption$.value).toBeDefined();
-    });
-  });
-
-  describe("audioOutputOptions", () => {
-    it("is an empty list, not absent, where the platform enumerates no outputs", () => {
-      platformMock.mockReturnValue("desktop");
-      outputSelectionMock.mockReturnValue(true);
-
-      const vm = createCallFooterViewModel(
-        testScope(),
-        buildMinimalCallViewModel(gridLayout),
-        mockMuteStates(),
-        mockMediaDevices({
-          audioInput: {
-            available$: constant(
-              new Map<string, DeviceLabel>([
-                ["mic1", { type: "name", name: "Microphone 1" }],
-              ]),
-            ),
-            selected$: constant(undefined),
-            select: vi.fn(),
-          },
-          // As Safari: no outputs listed.
-          audioOutput: {
-            available$: constant(new Map<string, DeviceLabel>()),
-            selected$: constant(undefined),
-            select: vi.fn(),
-          },
-        }),
-        /* reactionIdentifier */ undefined,
-        { showControls: true, header: HeaderStyle.Standard },
-      );
-
-      // Empty, not undefined: undefined would hide the section.
-      expect(vm.audioOutputOptions$.value).toEqual([]);
-    });
-  });
-
-  describe("audioOptions and videoOptions", () => {
-    function checkEmptyFor(platform: string, layout: Layout): void {
+  it.each([
+    ["desktop", "grid", true, gridLayout],
+    ["ios", "grid", false, gridLayout],
+    ["desktop", "pip", false, pipLayout],
+  ] as const)(
+    "on %s in a %s layout, offers the device menus: %s",
+    (platform, _, offered, layout) => {
       platformMock.mockReturnValue(platform);
-
       const vm = createCallFooterViewModel(
         testScope(),
         buildMinimalCallViewModel(layout),
         mockMuteStates(),
-        twoMicsAndOneCamMediaDevices,
+        devices,
+        pipeline,
         /* reactionIdentifier */ undefined,
         { showControls: true, header: HeaderStyle.Standard },
       );
+      const audio = vm.audioMenuVm$.value;
+      const camera = vm.cameraMenuVm$.value;
+      expect(audio.options$.value.length > 0).toBe(offered);
+      expect(camera.options$.value.length > 0).toBe(offered);
+      expect(camera.selectBackgroundEffect$.value !== undefined).toBe(offered);
+    },
+  );
 
-      expect(vm.audioOptions$.value).toEqual([]);
-      expect(vm.videoOptions$.value).toEqual([]);
-    }
-    it("are both empty when the platform is iOS", () => {
-      checkEmptyFor("ios", gridLayout);
-    });
-    it("are both empty when the layout is pip", () => {
-      checkEmptyFor("desktop", pipLayout);
-    });
-
-    it("are populated when the platform is desktop and the layout is not PiP", () => {
-      platformMock.mockReturnValue("desktop");
-
-      const vm = createCallFooterViewModel(
-        testScope(),
-        buildMinimalCallViewModel(gridLayout),
-        mockMuteStates(),
-        twoMicsAndOneCamMediaDevices,
-        /* reactionIdentifier */ undefined,
-        { showControls: true, header: HeaderStyle.Standard },
-      );
-
-      expect(vm.audioOptions$?.value).toEqual([
-        {
-          id: "mic1",
-          label: {
-            number: 1,
-            type: "number",
-          },
-        },
-        {
-          id: "mic2",
-          label: {
-            name: "Microphone 2",
-            type: "name",
-          },
-        },
-      ]);
-      expect(vm.videoOptions$?.value).toEqual([
-        {
-          id: "cam1",
-          label: {
-            name: "Camera 1",
-            type: "name",
-          },
-        },
-      ]);
-    });
+  it("previews the call's camera", () => {
+    const track = mockVideoTrack({});
+    const vm = createCallFooterViewModel(
+      testScope(),
+      { ...buildMinimalCallViewModel(gridLayout), camera$: constant(track) },
+      mockMuteStates(),
+      devices,
+      pipeline,
+      /* reactionIdentifier */ undefined,
+      { showControls: true, header: HeaderStyle.Standard },
+    );
+    expect(vm.cameraMenuVm$.value.cameraTrack$.value).toBe(track);
   });
+});
 
-  describe("background effects", () => {
-    // The lobby, because in a call the whole device switcher is already
-    // withheld on a phone, whatever the verdict says.
-    function lobbyOn(
-      platform: string,
-    ): ReturnType<typeof createLobbyFooterViewModel> {
-      platformMock.mockReturnValue(platform);
-      return createLobbyFooterViewModel(
-        testScope(),
-        mockMuteStates(),
-        twoMicsAndOneCamMediaDevices,
-        /* openSettings */ undefined,
-        /* hangup */ undefined,
-        /* showLogo */ false,
-      );
-    }
-
-    it("offers nothing on a phone, where the pipeline would refuse them", () => {
-      sdkSupportMock.mockReturnValue(true);
-      expect(lobbyOn("ios").toggleBlur$.value).toBeUndefined();
-    });
-
-    it("offers them where the pipeline will honour them", () => {
-      sdkSupportMock.mockReturnValue(true);
-      expect(lobbyOn("desktop").toggleBlur$.value).toBeDefined();
-    });
-
-    it("offers nothing where the browser itself cannot run them", () => {
-      sdkSupportMock.mockReturnValue(false);
-      expect(lobbyOn("desktop").toggleBlur$.value).toBeUndefined();
-    });
-
-    it("availability is the same before and during a call", () => {
-      for (const supported of [true, false]) {
-        sdkSupportMock.mockReturnValue(supported);
-        const lobby = lobbyOn("desktop");
-        const inCall = createCallFooterViewModel(
-          testScope(),
-          buildMinimalCallViewModel(gridLayout),
-          mockMuteStates(),
-          twoMicsAndOneCamMediaDevices,
-          /* reactionIdentifier */ undefined,
-          { showControls: true, header: HeaderStyle.Standard },
-        );
-        const offeredInLobby = lobby.toggleBlur$.value !== undefined;
-        expect(inCall.toggleBlur$.value !== undefined).toBe(offeredInLobby);
-        expect(offeredInLobby).toBe(supported);
-      }
-    });
+describe("createLobbyFooterViewModel", () => {
+  it("offers the device menus even on a phone, previewing the lobby's camera", () => {
+    platformMock.mockReturnValue("ios");
+    const track = mockVideoTrack({});
+    const vm = createLobbyFooterViewModel(
+      testScope(),
+      mockMuteStates(),
+      devices,
+      pipeline,
+      constant(track),
+      /* openSettings */ undefined,
+      /* hangup */ undefined,
+      /* showLogo */ false,
+    );
+    const camera = vm.cameraMenuVm$.value;
+    expect(vm.audioMenuVm$.value.options$.value).not.toEqual([]);
+    expect(camera.options$.value).not.toEqual([]);
+    expect(camera.selectBackgroundEffect$.value).toBeDefined();
+    expect(camera.cameraTrack$.value).toBe(track);
   });
 });

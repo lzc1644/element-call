@@ -41,11 +41,11 @@ export type CallErrorRecoveryAction = "reconnect"; // | "retry" ;
 
 export type RecoveryActionHandler = (
   action: CallErrorRecoveryAction,
-) => Promise<void>;
+) => void | Promise<void>;
 
 interface ErrorPageProps {
   error: ElementCallError;
-  recoveryActionHandler: RecoveryActionHandler;
+  recoveryActionHandler: (action: CallErrorRecoveryAction) => Promise<void>;
   resetError: () => void;
 }
 

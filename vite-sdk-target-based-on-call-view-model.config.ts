@@ -7,7 +7,7 @@ Please see LICENSE in the repository root for full details.
 
 import { defineConfig } from "vite";
 
-import { vitePluginsConfig } from "./vite.config";
+import { vitePluginsConfig } from "./vite.config.ts";
 
 // Config for the legacy SDK bundle that predates the sdk/ package: a single
 // bundle of Element Call's CallViewModel for a plain web page or widget. It is

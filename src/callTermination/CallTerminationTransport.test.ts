@@ -24,6 +24,11 @@ import {
   WidgetApiFromWidgetAction,
   WidgetApiToWidgetAction,
 } from "matrix-widget-api";
+import {
+  createRTCSlot,
+  createSdkMatrixBackend,
+  E2eeType,
+} from "@element-hq/matrixrtc-sdk";
 import { expect, onTestFinished, test, vi } from "vitest";
 
 import {
@@ -131,7 +136,13 @@ test.each([aliceRtcMember.userId, localRtcMember.userId])(
       rtcSession.asMockedSession(),
       client,
     );
-    const reactions = new ReactionsReader(scope, rtcSession.asMockedSession());
+    const slot = createRTCSlot(
+      scope,
+      createSdkMatrixBackend(client, room),
+      { encryptionSystem: { kind: E2eeType.NONE } },
+      rtcSession.asMockedSession(),
+    );
+    const reactions = new ReactionsReader(scope, slot.members$, room, client);
     const onTermination = vi.fn();
     const onReaction = vi.fn();
     reader.termination$.subscribe(onTermination);
@@ -183,7 +194,13 @@ test("directed controls use no new widget capability and do not look like termin
     rtcSession.asMockedSession(),
     client,
   );
-  const reactions = new ReactionsReader(scope, rtcSession.asMockedSession());
+  const slot = createRTCSlot(
+    scope,
+    createSdkMatrixBackend(client, room),
+    { encryptionSystem: { kind: E2eeType.NONE } },
+    rtcSession.asMockedSession(),
+  );
+  const reactions = new ReactionsReader(scope, slot.members$, room, client);
   const termination = vi.fn();
   const reaction = vi.fn();
   reader.termination$.subscribe(termination);

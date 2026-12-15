@@ -55,9 +55,17 @@ function isPositiveFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
+type TerminationRoom = Pick<MatrixRoom, "roomId" | "on" | "off">;
+type TerminationEventClient = Pick<
+  MatrixClient,
+  "on" | "off" | "decryptEventIfNeeded"
+>;
+type TerminationClient = TerminationEventClient &
+  Pick<MatrixClient, "getUserId" | "getDeviceId">;
+
 export type CallTerminationSource =
   | MatrixRTCSession
-  | { room: MatrixRoom; slot: RTCSlot };
+  | { room: TerminationRoom; slot: Pick<RTCSlot, "roomId" | "members$"> };
 
 interface TerminationMembership {
   userId: string;
@@ -94,7 +102,8 @@ export class CallTerminationReader {
   >();
   private readonly observedMemberships = new Map<string, ObservedMembership>();
   private localJoinedAt: number | undefined;
-  private readonly room: MatrixRoom;
+  private readonly room: TerminationRoom;
+  private readonly eventClient: TerminationEventClient;
 
   /**
    * Emits an admitted termination, including another device on this account
@@ -105,9 +114,10 @@ export class CallTerminationReader {
   public constructor(
     private readonly scope: ObservableScope,
     source: CallTerminationSource,
-    private readonly client: MatrixClient,
+    private readonly client: TerminationClient,
   ) {
     this.room = source.room;
+    this.eventClient = "slot" in source ? client : source.room.client;
     terminationMemberships$(source)
       .pipe(scope.bind())
       .subscribe((memberships) => this.observeMemberships(memberships));
@@ -120,9 +130,9 @@ export class CallTerminationReader {
       this.room.off(MatrixRoomEvent.Timeline, this.handleTimelineEvent),
     );
 
-    this.room.client.on(MatrixEventEvent.Decrypted, this.handleDecryptedEvent);
+    this.eventClient.on(MatrixEventEvent.Decrypted, this.handleDecryptedEvent);
     this.scope.onEnd(() =>
-      this.room.client.off(
+      this.eventClient.off(
         MatrixEventEvent.Decrypted,
         this.handleDecryptedEvent,
       ),
@@ -270,7 +280,7 @@ export class CallTerminationReader {
         return;
       }
       if (event.isBeingDecrypted()) return;
-      void room.client
+      void this.eventClient
         .decryptEventIfNeeded(event)
         .catch((error) =>
           logger.warn(`Failed to decrypt termination event ${eventId}`, error),

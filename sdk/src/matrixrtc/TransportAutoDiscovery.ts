@@ -10,10 +10,7 @@ import { type Logger } from "matrix-js-sdk/lib/logger";
 
 import { doNetworkOperationWithRetry } from "../utils/network";
 
-type TransportDiscoveryClient = Pick<
-  MatrixClient,
-  "getDomain" | "_unstable_getRTCTransports"
->;
+type TransportDiscoveryClient = Pick<MatrixClient, "getRTCTransports">;
 
 export interface TransportAutoDiscoveryProps {
   client: TransportDiscoveryClient;
@@ -75,7 +72,7 @@ export class TransportAutoDiscovery {
     try {
       const transportList = await doNetworkOperationWithRetry(async () => {
         try {
-          return await client._unstable_getRTCTransports();
+          return await client.getRTCTransports();
         } catch (error) {
           // Retrying cannot add a missing widget capability; use the fallback immediately.
           if (

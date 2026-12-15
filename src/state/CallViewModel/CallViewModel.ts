@@ -83,6 +83,7 @@ import {
   type ReactionInfo,
   type ReactionOption,
 } from "../../reactions";
+import { type BackgroundEffectsState } from "../BackgroundEffects";
 import { shallowEquals as arrayShallowEquals } from "../../utils/array";
 import { type MediaDevices } from "../MediaDevices";
 import { type MuteStates } from "../MuteStates";
@@ -134,6 +135,7 @@ import {
   createCallNotificationLifecycle$,
   createReceivedDecline$,
 } from "./CallNotificationLifecycle.ts";
+import { createFunctionalMembers$ } from "./FunctionalMembers.ts";
 import {
   type LayoutSwitchViewModel,
   createLayoutSwitchViewModel,
@@ -192,25 +194,82 @@ export function initialPublishRequests(
   muteStates: MuteStates,
   mediaDevices: MediaDevices,
   capture: CaptureSettings,
-  processor?: VideoProcessor,
+  effects?: BackgroundEffectsState,
 ): PublishRequest[] {
   const requests: PublishRequest[] = [];
   if (muteStates.audio.enabled$.value)
     requests.push(publishRequest("microphone", mediaDevices, capture));
-  if (muteStates.video.enabled$.value)
-    requests.push(publishRequest("camera", mediaDevices, capture, processor));
+  // Left out while the processor is prepared; the call publishes it after
+  if (muteStates.video.enabled$.value && effects?.wait !== "preparing")
+    requests.push(
+      publishRequest("camera", mediaDevices, capture, effects?.processor),
+    );
   return requests;
 }
 
-export interface CallViewModelOptions {
+/**
+ * What the call is made of: the room, the participation, the devices, the
+ * things with no sensible default. How the host wants it to behave is in
+ * {@link CallViewModelOptions} instead.
+ */
+export interface CallViewModelProps {
+  rtcParticipation: RTCParticipation;
+  /** A call is permanently tied to a single Matrix room. */
+  matrixRoom: Pick<
+    MatrixRoom,
+    | "roomId"
+    | "getMembersWithMembership"
+    | "_unstable_getStickyEvents"
+    | "getLiveTimeline"
+    | "getEventForTxnId"
+    | "on"
+    | "off"
+  >;
+  client: Pick<
+    MatrixClient,
+    | "getUserId"
+    | "getDeviceId"
+    | "sendEvent"
+    | "cancelPendingEvent"
+    | "decryptEventIfNeeded"
+    | "on"
+    | "off"
+  > & {
+    resendCallEvent: (
+      event: MatrixEvent,
+    ) => ReturnType<MatrixClient["resendEvent"]>;
+  };
+  mediaDevices: MediaDevices;
+  muteStates: MuteStates;
   encryptionSystem: EncryptionSystem;
+  /**
+   * The size of the space the call is drawn in: the page when Element Call
+   * owns it, or the container a host mounted it in when it is a component.
+   * The layout — whether the call is shown full size, flat, narrow or as a
+   * picture-in-picture — follows this rather than the size of the window, so
+   * that a component shrunk by its host adapts even though the window has not
+   * changed.
+   */
+  viewSize$: Behavior<{ width: number; height: number }>;
+  handsRaisedSubject$: Observable<Record<string, RaisedHandInfo>>;
+  reactionsSubject$: Observable<Record<string, ReactionInfo>>;
+}
+
+/**
+ * How the host wants the call to behave. Every field is optional and defaults
+ * to what standalone Element Call does, so `{}` is a working standalone call.
+ * What the call is made of is in {@link CallViewModelProps} instead. A test
+ * that wants to replace behaviour mocks the dependency it comes from rather
+ * than adding an option here.
+ */
+export interface CallViewModelOptions {
   /**
    * How our tracks are captured and encoded; the browser's and LiveKit's
    * defaults otherwise.
    */
   capture?: CaptureSettings;
-  /** Background blur and the like, applied to the camera as it changes. */
-  videoProcessor$?: Behavior<VideoProcessor | undefined>;
+  /** The background effects state (preparing, supported...) including the processor itself. */
+  backgroundEffectsState$?: Behavior<BackgroundEffectsState>;
   /**
    * The application hosting Element Call, which can ask it to hang up and wants
    * to know when the user joins or leaves. Defaults to no host.
@@ -239,17 +298,6 @@ export interface CallViewModelOptions {
    * Defaults to none sent.
    */
   sentCallNotification$?: Observable<CallNotificationWrapper | null>;
-  /**
-   * The size of the space the call is drawn in: the page when Element Call
-   * owns it, or the container a host mounted it in when it is a component.
-   * The layout — whether the call is shown full size, flat, narrow or as a
-   * picture-in-picture — follows this rather than the size of the window, so
-   * that a component shrunk by its host adapts even though the window has not
-   * changed.
-   */
-  windowSize$: Behavior<{ width: number; height: number }>;
-  /** Optional behavior overriding for the screensharing, for testing */
-  toggleScreensharing?: () => void;
   /** Optional termination event factory, mainly for testing purposes. */
   createTermination$?: CreateTermination$;
 }
@@ -257,7 +305,7 @@ export interface CallViewModelOptions {
 export type CreateTermination$ = (
   scope: ObservableScope,
   source: CallTerminationSource,
-  client: MatrixClient,
+  client: CallViewModelProps["client"],
 ) => Observable<TerminationEvent>;
 
 /** Create the Matrix termination event stream for a call's lifetime. */
@@ -409,6 +457,8 @@ export interface CallViewModel {
   keyRotationSuppressed$: Behavior<boolean>;
   /** The local member, once our membership has been seen in the room. */
   localMember$: Behavior<LocalRTCMember | null>;
+  /** Our own camera track, while one is published. */
+  camera$: Behavior<LocalVideoMediaTrack | undefined>;
   remoteMembers$: Behavior<RemoteRTCMember[]>;
   /** The transports the client holds a connection to, for the developer panel. */
   connectedTransports$: Behavior<TransportMetadata[]>;
@@ -512,17 +562,20 @@ export interface CallViewModel {
  */
 export function createCallViewModel$(
   scope: ObservableScope,
-  rtcParticipation: RTCParticipation,
-  // A call is permanently tied to a single Matrix room
-  matrixRoom: MatrixRoom,
-  mediaDevices: MediaDevices,
-  muteStates: MuteStates,
-  options: CallViewModelOptions,
-  handsRaisedSubject$: Observable<Record<string, RaisedHandInfo>>,
-  reactionsSubject$: Observable<Record<string, ReactionInfo>>,
+  {
+    rtcParticipation,
+    matrixRoom,
+    client,
+    mediaDevices,
+    muteStates,
+    encryptionSystem,
+    viewSize$,
+    handsRaisedSubject$,
+    reactionsSubject$,
+  }: CallViewModelProps,
+  options: CallViewModelOptions = {},
 ): CallViewModel {
   const logger = rootLogger.getChild("[CallViewModel]");
-  const client = matrixRoom.client;
   const userId = client.getUserId();
   const deviceId = client.getDeviceId();
   if (!(userId && deviceId))
@@ -554,7 +607,21 @@ export function createCallViewModel$(
         }
       : new CallTerminationReader(scope, controlSource, client);
 
-  const { capture = {}, videoProcessor$ = constant(undefined) } = options;
+  const {
+    capture = {},
+    backgroundEffectsState$ = constant<BackgroundEffectsState>({
+      supported: false,
+      processor: undefined,
+    }),
+  } = options;
+  const videoProcessor$ = scope.behavior(
+    backgroundEffectsState$.pipe(map(({ processor }) => processor)),
+  );
+  // Resolves once it is known whether the processor builds
+  const processorKnown = async (): Promise<unknown> =>
+    firstValueFrom(
+      backgroundEffectsState$.pipe(filter(({ wait }) => wait !== "preparing")),
+    );
   const localTracks$ = scope.behavior<
     (LocalAudioMediaTrack | LocalVideoMediaTrack)[]
   >(
@@ -578,6 +645,19 @@ export function createCallViewModel$(
     "screenShare",
   ) as Behavior<LocalVideoMediaTrack | undefined>;
 
+  const processorAttached = followProcessor(
+    scope,
+    camera$,
+    videoProcessor$,
+    logger,
+  );
+
+  // A camera turned on waits for its processor to be known, then to be on
+  // the track: LiveKit restarts the track with whatever processor it has then.
+  const cameraReady = async (): Promise<void> => {
+    await processorKnown();
+    await processorAttached();
+  };
   const supply = (source: "microphone" | "camera"): TrackSupply => ({
     publish: async () =>
       rtcParticipation.publish(
@@ -588,6 +668,7 @@ export function createCallViewModel$(
           source === "camera" ? videoProcessor$.value : undefined,
         ),
       ),
+    ready: source === "camera" ? cameraReady : undefined,
   });
   followMuteState(
     scope,
@@ -622,6 +703,29 @@ export function createCallViewModel$(
   );
   followDevice(scope, camera$, mediaDevices.videoInput, "camera", logger);
 
+  // A camera wanted at the join was left out of it while the processor was
+  // prepared (see initialPublishRequests), and is published once that is known
+  if (
+    backgroundEffectsState$.value.wait === "preparing" &&
+    muteStates.video.enabled$.value
+  )
+    processorKnown()
+      .then(async () => {
+        if (camera$.value !== undefined || !muteStates.video.enabled$.value)
+          return;
+        await rtcParticipation.publish(
+          publishRequest(
+            "camera",
+            mediaDevices,
+            capture,
+            videoProcessor$.value,
+          ),
+        );
+      })
+      .catch((e) => {
+        logger.error("Failed to publish the camera", e);
+      });
+
   // The output device follows the selection onto the client the same way. A
   // host that routes audio itself picks the output outside the browser, so the
   // client is left alone
@@ -634,8 +738,6 @@ export function createCallViewModel$(
           logger.error("Failed to switch the audio output device", e);
         });
       });
-
-  followProcessor(scope, camera$, videoProcessor$, logger);
 
   const members$ = scope.behavior<(LocalRTCMember | RemoteRTCMember)[]>(
     combineLatest(
@@ -650,6 +752,14 @@ export function createCallViewModel$(
     ),
     roomMembers(matrixRoom),
   );
+  const functionalMembers$ = createFunctionalMembers$(scope, matrixRoom);
+  const humanRoomMembers$ = scope.behavior(
+    combineLatest([matrixRoomMembers$, functionalMembers$]).pipe(
+      map(([members, functional]) =>
+        members.filter((m) => !functional.has(m.userId)),
+      ),
+    ),
+  );
 
   // TODO if we are in "unknown" state we need a loading rendering (or empty screen)
   // Otherwise it looks like we already connected and only than the ringing starts which is weird.
@@ -658,8 +768,8 @@ export function createCallViewModel$(
     memberUserIds$: scope.behavior(
       members$.pipe(map((members) => members.map((m) => m.userId))),
     ),
-    roomMemberUserIds$: scope.behavior(
-      matrixRoomMembers$.pipe(map((members) => members.map((m) => m.userId))),
+    humanRoomMemberUserIds$: scope.behavior(
+      humanRoomMembers$.pipe(map((members) => members.map((m) => m.userId))),
     ),
     sentCallNotification$,
     receivedDecline$: createReceivedDecline$(matrixRoom),
@@ -720,7 +830,7 @@ export function createCallViewModel$(
             userId: member.userId,
             rtcBackendIdentity: member.rtcBackendIdentity,
             member,
-            encryptionSystem: options.encryptionSystem,
+            encryptionSystem,
             transport$: scope.behavior(
               member.transport$.pipe(map((transport) => transport?.raw)),
             ),
@@ -941,7 +1051,7 @@ export function createCallViewModel$(
     let transactionId: string | undefined;
     try {
       if (failedTerminationEvent) {
-        await client.resendEvent(failedTerminationEvent, matrixRoom);
+        await client.resendCallEvent(failedTerminationEvent);
       } else {
         transactionId = uuidv4();
         await client.sendEvent(
@@ -1075,7 +1185,7 @@ export function createCallViewModel$(
   // A guess at what the window's mode should be based on the size and shape of
   // the space we have to draw in.
   const naturalWindowMode$ = scope.behavior<WindowMode>(
-    options.windowSize$.pipe(
+    viewSize$.pipe(
       map(({ width, height }) => {
         if (height <= 400 && width <= 340) return "pip";
         // Our layouts for flat windows are better at adapting to a small width
@@ -1256,18 +1366,21 @@ export function createCallViewModel$(
     layoutMedia$.pipe(
       switchMap((l) =>
         l.type === "pip" || l.type === "one-on-one-mobile"
-          ? matrixRoomMembers$.pipe(
+          ? combineLatest([
+              humanRoomMembers$,
+              members$,
+              functionalMembers$,
+            ]).pipe(
               map(
-                (members) =>
+                ([humanMembers, callMembers, functional]) =>
                   // Hide name tags by default in these layouts. For safety we
                   // still need to show them in case it wouldn't be clear who
-                  // the spotlight media belongs to.
-                  // TODO: Respect io.element.functional_members (while still
-                  // being careful to never show a functional member's media
-                  // without a name tag!)
+                  // the spotlight media belongs to: a third person in the room,
+                  // or a functional member in the call.
                   // TODO: Only hide name tags in DMs, not group chats that just
                   // happen to have only 2 users
-                  members.length > 2,
+                  humanMembers.length > 2 ||
+                  callMembers.some((m) => functional.has(m.userId)),
               ),
             )
           : of(true),
@@ -1662,8 +1775,7 @@ export function createCallViewModel$(
    * the platform cannot capture a screen, or the host hides the button.
    */
   const toggleScreenSharing =
-    options.toggleScreensharing ??
-    (hideScreensharing || !("getDisplayMedia" in (navigator.mediaDevices ?? {}))
+    hideScreensharing || !("getDisplayMedia" in (navigator.mediaDevices ?? {}))
       ? null
       : (): void => {
           const track = screenShare$.value;
@@ -1684,7 +1796,7 @@ export function createCallViewModel$(
               e instanceof Error ? e : new Error(String(e)),
             );
           });
-        });
+        };
 
   // Tell the host and the analytics about the user's joins and leaves. The
   // participation is joined by the time the view model is built on it
@@ -1735,6 +1847,7 @@ export function createCallViewModel$(
     leave,
     toggleScreenSharing: toggleScreenSharing,
     sharingScreen$: sharingScreen$,
+    camera$,
 
     tapScreen: (): void => screenTap$.next(),
     tapControls: (): void => controlsTap$.next(),
@@ -1796,7 +1909,9 @@ function isPermissionDenied(e: unknown): boolean {
 }
 
 /** The members a call can be with: those in the room and those invited. */
-function roomMembers(room: MatrixRoom): RoomMember[] {
+function roomMembers(
+  room: Pick<MatrixRoom, "getMembersWithMembership">,
+): RoomMember[] {
   return room
     .getMembersWithMembership(KnownMembership.Join)
     .concat(room.getMembersWithMembership(KnownMembership.Invite));

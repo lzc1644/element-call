@@ -12,7 +12,9 @@ Please see LICENSE in the repository root for full details.
  */
 
 import {
+  type RTCCallIntent,
   type RTCNotificationType,
+  type SlotDescription,
   type Transport,
 } from "matrix-js-sdk/lib/matrixrtc";
 import { type Observable } from "rxjs";
@@ -42,13 +44,9 @@ export { MatrixRTCError } from "./errors";
 // Slot
 
 export interface RTCSlotOptions {
-  /** The application the slot belongs to, as named in the membership. Default `m.call`. */
-  application?: string;
-  /** The application's slot in the room. Default `ROOM`. */
-  id?: string;
-  /** How memberships and keys in this slot are written. Resolved by the host. */
-  matrixRTCMode: MatrixRTCMode;
   encryptionSystem: EncryptionSystem;
+  /** Which slot of the room to join. Defaults to the room's call, `m.call#ROOM`. */
+  slotDescription?: SlotDescription;
 }
 
 /**
@@ -80,6 +78,12 @@ export interface RTCSlot {
   join(options: RTCParticipationOptions): RTCParticipation; // Maybe MediaSession,
 }
 
+/**
+ * The slot as its participation sees it: members, status and identity, without
+ * `join` and `participation$`, which belong to whoever joins.
+ */
+export type ParticipationSlot = Omit<RTCSlot, "join" | "participation$">;
+
 // ---------------------------------------------------------------------------
 // Participation
 
@@ -95,6 +99,12 @@ export interface RTCParticipationOptions {
    */
   publish: PublishRequest[] | LocalMedia;
   /**
+   * How our membership and keys are written: the member id and whether the
+   * membership is a sticky event. Resolved by the host. Others' memberships
+   * are read whatever their mode.
+   */
+  matrixRTCMode: MatrixRTCMode;
+  /**
    * LEGACY
    *
    * Conside already removing it. just skips code in js-sdk. But rust sdk will not have this feature.
@@ -104,10 +114,13 @@ export interface RTCParticipationOptions {
    */
   sendNotificationType?: RTCNotificationType;
   /**
+   * The kind of call the local member intends to take part in: `"m.audio"`
+   * or `"m.video"`. Carried by the membership as a field of its own.
+   */
+  callIntent?: RTCCallIntent;
+  /**
    * Whatever the application wants to say about itself in the membership,
-   * under namespaced keys. Opaque to the SDK, apart from `m.call.intent`
-   * (`"audio"` or `"video"`), which the membership format carries as a
-   * field of its own.
+   * under namespaced keys. Opaque to the SDK.
    */
   applicationData?: Record<string, unknown>;
   /** Timings the host has configured; the defaults otherwise. */
@@ -162,7 +175,8 @@ export type ParticipationState =
 
 /** The span between our `join()` of a slot and our `leave()`. */
 export interface RTCParticipation {
-  readonly slot: RTCSlot;
+  /** Required slot information (no `join` fn and `participation`) */
+  readonly slot: ParticipationSlot;
   /** Sends the leave, tears the connections down and ends the participation. */
   leave(): void;
   state$: Behavior<ParticipationState>;
@@ -287,9 +301,15 @@ export interface RTCMember {
   memberId: string;
   /** The current membership event, including renewals of a legacy membership. */
   membershipEvent$: Behavior<{ eventId: string; createdTs: number }>;
+  /**
+   * The Matrix event currently carrying the membership, which events about
+   * it (reactions, raised hands) relate to. Changes when the membership is
+   * sent again while the member stays the same.
+   */
+  matrixEventId$: Behavior<string>;
   /** Which transport this member is on; undefined when the membership has none. */
   transport$: Behavior<TransportMetadata | undefined>;
-  /** What the member's application says about itself, e.g. `m.call.intent`. */
+  /** What the member's application says about itself, e.g. `intent`. */
   applicationData$: Behavior<Record<string, unknown>>;
 
   displayName$: Behavior<string>;

@@ -13,7 +13,6 @@ import {
   type ObservableScope,
   type PublishRequest,
   trackBySource$,
-  type VideoProcessor,
 } from "@element-hq/matrixrtc-sdk";
 import { logger as rootLogger } from "matrix-js-sdk/lib/logger";
 import { BehaviorSubject, combineLatest, debounceTime, map, tap } from "rxjs";
@@ -25,6 +24,7 @@ import {
 import { type MediaDevices } from "./MediaDevices";
 import { type MuteStates } from "./MuteStates";
 import { followDevice, followProcessor } from "./localMediaControls";
+import { type BackgroundEffectsState } from "./BackgroundEffects";
 
 export interface LobbyMediaViewModel {
   /** The camera, once open, for the preview. */
@@ -44,9 +44,13 @@ export function createLobbyMediaViewModel(
   muteStates: MuteStates,
   mediaDevices: MediaDevices,
   capture: CaptureSettings,
-  videoProcessor$: Behavior<VideoProcessor | undefined>,
+  /** No camera is opened while its pipeline is prepared: it would show the room without the processor. */
+  backgroundEffectsState$: Behavior<BackgroundEffectsState>,
 ): LobbyMediaViewModel {
   const logger = rootLogger.getChild("[LobbyMedia]");
+  const videoProcessor$ = scope.behavior(
+    backgroundEffectsState$.pipe(map(({ processor }) => processor)),
+  );
   const microphone$ = trackBySource$(
     scope,
     media.tracks$,
@@ -74,6 +78,7 @@ export function createLobbyMediaViewModel(
       LocalAudioMediaTrack | undefined,
       LocalVideoMediaTrack | undefined,
       boolean,
+      BackgroundEffectsState["wait"],
     ]
   >(
     combineLatest([
@@ -82,6 +87,7 @@ export function createLobbyMediaViewModel(
       microphone$,
       camera$,
       opening$,
+      backgroundEffectsState$.pipe(map(({ wait }) => wait)),
     ]).pipe(
       tap(() => ready$.next(false)),
       debounceTime(0),
@@ -92,59 +98,73 @@ export function createLobbyMediaViewModel(
       microphone$.value,
       camera$.value,
       false,
+      backgroundEffectsState$.value.wait,
     ],
   );
-  scope.reconcile(controls$, async ([audio, video, microphone, camera]) => {
-    const open: PublishRequest[] = [];
-    if (audio && microphone === undefined && !opening.has("microphone"))
-      open.push(publishRequest("microphone", mediaDevices, capture));
-    if (video && camera === undefined && !opening.has("camera"))
-      open.push(
-        publishRequest("camera", mediaDevices, capture, videoProcessor$.value),
-      );
-    if (open.length > 0) {
-      for (const { source } of open) opening.add(source);
-      opening$.next(true);
-      media
-        .capture(open)
-        .catch((e) => {
-          if (stopped) return;
-          logger.error("Failed to open the devices", e);
-          // A device that cannot be opened leaves its switch off
-          for (const { source } of open)
-            (source === "microphone"
-              ? muteStates.audio
-              : muteStates.video
-            ).setEnabled$.value?.(false);
-        })
-        .finally(() => {
-          for (const { source } of open) opening.delete(source);
-          opening$.next(opening.size > 0);
-        });
-    }
-    // The camera is closed rather than muted, so that its light goes off
-    if (!video && camera !== undefined) media.release("camera");
-    if (microphone !== undefined && microphone.muted$.value === audio) {
-      try {
-        await microphone.setEnabled(audio);
-      } catch (e) {
-        logger.error("Failed to mute the microphone", e);
-        return;
+  scope.reconcile(
+    controls$,
+    async ([audio, video, microphone, camera, , wait]) => {
+      const open: PublishRequest[] = [];
+      if (audio && microphone === undefined && !opening.has("microphone"))
+        open.push(publishRequest("microphone", mediaDevices, capture));
+      if (
+        video &&
+        camera === undefined &&
+        !opening.has("camera") &&
+        wait !== "preparing"
+      )
+        open.push(
+          publishRequest(
+            "camera",
+            mediaDevices,
+            capture,
+            videoProcessor$.value,
+          ),
+        );
+      if (open.length > 0) {
+        for (const { source } of open) opening.add(source);
+        opening$.next(true);
+        media
+          .capture(open)
+          .catch((e) => {
+            if (stopped) return;
+            logger.error("Failed to open the devices", e);
+            // A device that cannot be opened leaves its switch off
+            for (const { source } of open)
+              (source === "microphone"
+                ? muteStates.audio
+                : muteStates.video
+              ).setEnabled$.value?.(false);
+          })
+          .finally(() => {
+            for (const { source } of open) opening.delete(source);
+            opening$.next(opening.size > 0);
+          });
       }
-    }
-    if (stopped) return;
-    const currentMicrophone = microphone$.value;
-    ready$.next(
-      opening.size === 0 &&
-        (currentMicrophone === undefined
-          ? !muteStates.audio.enabled$.value
-          : currentMicrophone.muted$.value !==
-            muteStates.audio.enabled$.value) &&
-        (muteStates.video.enabled$.value
-          ? camera$.value !== undefined
-          : camera$.value === undefined),
-    );
-  });
+      // The camera is closed rather than muted, so that its light goes off
+      if (!video && camera !== undefined) media.release("camera");
+      if (microphone !== undefined && microphone.muted$.value === audio) {
+        try {
+          await microphone.setEnabled(audio);
+        } catch (e) {
+          logger.error("Failed to mute the microphone", e);
+          return;
+        }
+      }
+      if (stopped) return;
+      const currentMicrophone = microphone$.value;
+      ready$.next(
+        opening.size === 0 &&
+          (currentMicrophone === undefined
+            ? !muteStates.audio.enabled$.value
+            : currentMicrophone.muted$.value !==
+              muteStates.audio.enabled$.value) &&
+          (muteStates.video.enabled$.value
+            ? camera$.value !== undefined
+            : camera$.value === undefined),
+      );
+    },
+  );
 
   followDevice(
     scope,

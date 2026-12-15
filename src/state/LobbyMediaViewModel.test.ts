@@ -21,6 +21,7 @@ import { type MediaDevices } from "./MediaDevices";
 import { MuteStates } from "./MuteStates";
 import { nullHostBridge } from "../HostBridge";
 import { flushPromises, mockMediaDevices, testScope } from "../utils/test";
+import { type BackgroundEffectsState } from "./BackgroundEffects";
 
 describe("LobbyMediaViewModel", () => {
   it("opens what starts enabled in one capture and follows the devices", async () => {
@@ -39,6 +40,27 @@ describe("LobbyMediaViewModel", () => {
     expect(camera.setDevice).toHaveBeenCalledWith("cam");
     expect(camera.setProcessor).toHaveBeenCalledWith(processor);
     mediaDevices.videoInput.selected$ satisfies unknown;
+  });
+
+  it("keeps the prejoin pending until the selected camera effect is ready", async () => {
+    const effects$ = new BehaviorSubject<BackgroundEffectsState>({
+      supported: true,
+      processor: undefined,
+      wait: "preparing",
+    });
+    const { media, vm } = setup(undefined, effects$);
+    await flushPromises();
+    expect(media.capture).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ source: "microphone" }),
+    ]);
+    expect(vm.ready$.value).toBe(false);
+    expect(vm.videoTrack$.value).toBeNull();
+
+    effects$.next({ supported: true, processor });
+    await vi.waitFor(() => expect(vm.ready$.value).toBe(true));
+    expect(media.capture).toHaveBeenLastCalledWith([
+      expect.objectContaining({ source: "camera", processor }),
+    ]);
   });
 
   it("closes the camera when its switch goes off and reopens it when on", async () => {
@@ -136,6 +158,7 @@ function setup(
   ) => Promise<(LocalAudioMediaTrack | LocalVideoMediaTrack)[]> = async (
     requests,
   ) => Promise.resolve(requests.map(fakeTrack)),
+  effects$ = constant<BackgroundEffectsState>({ supported: true, processor }),
 ): {
   media: LocalMedia;
   vm: ReturnType<typeof createLobbyMediaViewModel>;
@@ -181,7 +204,7 @@ function setup(
     muteStates,
     mediaDevices,
     {},
-    constant(processor),
+    effects$,
   );
   return { media, vm, muteStates, mediaDevices };
 }

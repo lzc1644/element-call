@@ -45,8 +45,15 @@ test.each(mediaCombinations)(
 
     await waitFor(() => expect(rendered.getUserMedia).toHaveBeenCalledOnce());
     expect(rendered.getUserMedia).toHaveBeenCalledWith({
-      ...(audio && { audio: { deviceId: "microphone" } }),
-      ...(video && { video: { deviceId: "camera" } }),
+      ...(audio && { audio: { deviceId: { exact: "microphone" } } }),
+      ...(video && {
+        video: {
+          deviceId: { exact: "camera" },
+          width: 1280,
+          height: 720,
+          frameRate: 30,
+        },
+      }),
     });
     expect(rendered.getByTestId("ready")).toHaveTextContent("pending");
 
@@ -158,6 +165,7 @@ function rawTrack(kind: "audio" | "video"): MediaStreamTrack {
   return {
     kind,
     id: `${kind}-track`,
+    label: kind === "audio" ? "Microphone" : "Camera",
     getSettings: () => ({
       deviceId: kind === "audio" ? "microphone" : "camera",
     }),

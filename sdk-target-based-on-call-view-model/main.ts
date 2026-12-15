@@ -36,8 +36,8 @@ import {
 import {
   captureSettings,
   rtcParticipationOptions,
-  rtcSlotOptions,
 } from "../src/room/InCallView";
+import { createCallMatrixBackend } from "../src/CallMatrixBackend";
 import { createWidgetHostBridge } from "../src/HostBridge";
 import { MediaDevices } from "../src/state/MediaDevices";
 import { MuteStates } from "../src/state/MuteStates";
@@ -94,10 +94,10 @@ export async function createMatrixRTCSdk(
   );
   const encryptionSystem = { kind: E2eeType.PER_PARTICIPANT } as const;
   const capture = captureSettings();
-  const slot = createRTCSlot(scope, client, room, {
-    ...rtcSlotOptions(encryptionSystem),
-    application,
-    id,
+  const backend = createCallMatrixBackend(client, room);
+  const slot = createRTCSlot(scope, backend, {
+    encryptionSystem,
+    slotDescription: { application, id },
   });
   let vm: CallViewModel | undefined;
   const failed =
@@ -128,20 +128,29 @@ export async function createMatrixRTCSdk(
       });
       vm = createCallViewModel$(
         scope,
-        participation,
-        room,
-        mediaDevices,
-        muteStates,
+        {
+          rtcParticipation: participation,
+          matrixRoom: room,
+          client: {
+            ...backend,
+            on: client.on.bind(client),
+            off: client.off.bind(client),
+          },
+          mediaDevices,
+          muteStates,
+          encryptionSystem,
+          // The bundle owns its page, so this is the space it has.
+          viewSize$: scope.behavior(
+            observeElementSize$(document.documentElement),
+          ),
+          handsRaisedSubject$: of({}),
+          reactionsSubject$: of({}),
+        },
         {
           ...callViewModelOptionsFromParams(urlParams),
-          encryptionSystem,
           capture,
           hostBridge,
-          // The bundle owns its page, so the body is the space it has
-          windowSize$: scope.behavior(observeElementSize$(document.body)),
         },
-        of({}),
-        of({}),
       );
       // Once the hang-up has gone through, unstick and ask the host to close us
       vm.leave$
