@@ -90,7 +90,7 @@ widgetTest("Create and join a group call", async ({ addUser, browserName }) => {
 
       // No one should be waiting for media
       await expect(
-        frame.getByText("Waiting for media...").filter({ visible: true }),
+        frame.getByText("Waiting for media…").filter({ visible: true }),
       ).toHaveCount(0, { timeout: 10000 });
 
       // There should be 5 video elements, visible and autoplaying

@@ -7,6 +7,17 @@ Please see LICENSE in the repository root for full details.
 */
 
 import {
+  EndCallIcon,
+  LeaveIcon,
+} from "@vector-im/compound-design-tokens/assets/web/icons";
+import {
+  Menu,
+  MenuItem,
+  Button as CpdButton,
+  Tooltip,
+} from "@vector-im/compound-web";
+import classNames from "classnames";
+import {
   type ComponentPropsWithoutRef,
   type FC,
   forwardRef,
@@ -15,18 +26,7 @@ import {
   useCallback,
   useRef,
 } from "react";
-import classNames from "classnames";
 import { useTranslation } from "react-i18next";
-import {
-  Menu,
-  MenuItem,
-  Button as CpdButton,
-  Tooltip,
-} from "@vector-im/compound-web";
-import {
-  EndCallIcon,
-  LeaveIcon,
-} from "@vector-im/compound-design-tokens/assets/web/icons";
 
 import styles from "./EndCallMenuButton.module.css";
 

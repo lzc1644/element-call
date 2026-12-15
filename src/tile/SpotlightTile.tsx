@@ -6,6 +6,23 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import { type VideoMediaTrack } from "@element-hq/matrixrtc-sdk";
+import { Root, Trigger, Portal, Content, Title } from "@radix-ui/react-dialog";
+import { animated } from "@react-spring/web";
+import {
+  ExpandIcon,
+  OverflowHorizontalIcon,
+  CollapseIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  VolumeOffIcon,
+  VolumeOnIcon,
+  VolumeOffSolidIcon,
+  VolumeOnSolidIcon,
+} from "@vector-im/compound-design-tokens/assets/web/icons";
+import { Menu, MenuItem, MenuTitle, Text } from "@vector-im/compound-web";
+import classNames from "classnames";
+import { type Transport } from "matrix-js-sdk/lib/matrixrtc";
 import {
   type ComponentProps,
   type FC,
@@ -18,18 +35,8 @@ import {
   useState,
   useMemo,
 } from "react";
-import {
-  ExpandIcon,
-  OverflowHorizontalIcon,
-  CollapseIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  VolumeOffIcon,
-  VolumeOnIcon,
-  VolumeOffSolidIcon,
-  VolumeOnSolidIcon,
-} from "@vector-im/compound-design-tokens/assets/web/icons";
-import { animated } from "@react-spring/web";
+import { useTranslation } from "react-i18next";
+import useMeasure from "react-use-measure";
 import {
   BehaviorSubject,
   Observable,
@@ -37,42 +44,34 @@ import {
   shareReplay,
   switchMap,
 } from "rxjs";
-import { useTranslation } from "react-i18next";
-import classNames from "classnames";
-import { type VideoMediaTrack } from "@element-hq/matrixrtc-sdk";
-import { Menu, MenuItem, MenuTitle, Text } from "@vector-im/compound-web";
-import { Root, Trigger, Portal, Content, Title } from "@radix-ui/react-dialog";
-import useMeasure from "react-use-measure";
 
 import FullScreenMaximiseIcon from "../icons/FullScreenMaximise.svg?react";
 import FullScreenMinimiseIcon from "../icons/FullScreenMinimise.svg?react";
+import { platform } from "../Platform";
+import { useRootElement } from "../RootElementContext";
+import { Slider } from "../Slider";
+import { type LocalUserMediaViewModel } from "../state/media/LocalUserMediaViewModel";
+import { type MediaViewModel } from "../state/media/MediaViewModel";
+import { type MemberMediaViewModel } from "../state/media/MemberMediaViewModel";
+import { type RemoteScreenShareViewModel } from "../state/media/RemoteScreenShareViewModel";
+import { type RemoteUserMediaViewModel } from "../state/media/RemoteUserMediaViewModel";
+import { type RingingMediaViewModel } from "../state/media/RingingMediaViewModel";
+import { type UserMediaViewModel } from "../state/media/UserMediaViewModel";
+import { type SpotlightTileViewModel } from "../state/TileViewModel";
+import { useBehavior } from "../useBehavior";
+import { useInitial } from "../useInitial";
+import { useLatest } from "../useLatest";
+import { useMergedRefs } from "../useMergedRefs";
+import { useReactiveState } from "../useReactiveState";
+import { useRootSizeMatches } from "../useRootSize";
+import { observeElementSize$ } from "../utils/elementSize";
+import { MediaView } from "./MediaView";
+import { RingingStatus } from "./RingingStatus";
+import styles from "./SpotlightTile.module.css";
 import {
   useCallModeration,
   type CallModerationProps,
 } from "./useCallModeration";
-import { MediaView } from "./MediaView";
-import styles from "./SpotlightTile.module.css";
-import { useInitial } from "../useInitial";
-import { useMergedRefs } from "../useMergedRefs";
-import { useReactiveState } from "../useReactiveState";
-import { useLatest } from "../useLatest";
-import { type SpotlightTileViewModel } from "../state/TileViewModel";
-import { useBehavior } from "../useBehavior";
-import { type MemberMediaViewModel } from "../state/media/MemberMediaViewModel";
-import { type LocalUserMediaViewModel } from "../state/media/LocalUserMediaViewModel";
-import { type RemoteUserMediaViewModel } from "../state/media/RemoteUserMediaViewModel";
-import { type UserMediaViewModel } from "../state/media/UserMediaViewModel";
-import { type ScreenShareViewModel } from "../state/media/ScreenShareViewModel";
-import { type RemoteScreenShareViewModel } from "../state/media/RemoteScreenShareViewModel";
-import { type MediaViewModel } from "../state/media/MediaViewModel";
-import { Slider } from "../Slider";
-import { platform } from "../Platform";
-import { type RingingMediaViewModel } from "../state/media/RingingMediaViewModel";
-import { RingingStatus } from "./RingingStatus";
-import { useRootElement } from "../RootElementContext";
-import { useRootSizeMatches } from "../useRootSize";
-import { observeElementSize$ } from "../utils/elementSize";
-import { type Transport } from "matrix-js-sdk/lib/matrixrtc";
 
 interface SpotlightItemBaseProps {
   ref?: Ref<HTMLDivElement>;
@@ -162,14 +161,10 @@ const SpotlightUserMediaItem: FC<SpotlightUserMediaItemProps> = ({
 SpotlightUserMediaItem.displayName = "SpotlightUserMediaItem";
 
 interface SpotlightScreenShareItemProps extends SpotlightMemberMediaItemBaseProps {
-  vm: ScreenShareViewModel;
   videoEnabled: boolean;
 }
 
-const SpotlightScreenShareItem: FC<SpotlightScreenShareItemProps> = ({
-  vm,
-  ...props
-}) => {
+const SpotlightScreenShareItem: FC<SpotlightScreenShareItemProps> = (props) => {
   return <MediaView videoFit="contain" mirror={false} {...props} />;
 };
 
@@ -181,9 +176,7 @@ const SpotlightRemoteScreenShareItem: FC<
   SpotlightRemoteScreenShareItemProps
 > = ({ vm, ...props }) => {
   const videoEnabled = useBehavior(vm.videoEnabled$);
-  return (
-    <SpotlightScreenShareItem vm={vm} videoEnabled={videoEnabled} {...props} />
-  );
+  return <SpotlightScreenShareItem videoEnabled={videoEnabled} {...props} />;
 };
 
 interface SpotlightMemberMediaItemProps extends SpotlightItemBaseProps {
@@ -209,7 +202,7 @@ const SpotlightMemberMediaItem: FC<SpotlightMemberMediaItemProps> = ({
   if (vm.type === "user")
     return <SpotlightUserMediaItem vm={vm} {...baseProps} />;
   return vm.local ? (
-    <SpotlightScreenShareItem vm={vm} videoEnabled {...baseProps} />
+    <SpotlightScreenShareItem videoEnabled {...baseProps} />
   ) : (
     <SpotlightRemoteScreenShareItem vm={vm} {...baseProps} />
   );
@@ -508,10 +501,6 @@ interface Props extends CallModerationProps {
   showRingingStatus: boolean;
   focusable: boolean;
   className?: string;
-  /**
-   * CSS class of the individual spotlight items.
-   */
-  itemClassName?: string;
   style?: ComponentProps<typeof animated.div>["style"];
 }
 
@@ -532,7 +521,6 @@ export const SpotlightTile: FC<Props> = ({
   showRingingStatus,
   focusable = true,
   className,
-  itemClassName,
   style,
 }) => {
   const { t } = useTranslation();
@@ -652,7 +640,6 @@ export const SpotlightTile: FC<Props> = ({
             // remove all scroll snap points except for just the one media
             // that we want to bring into view
             snap={scrollToId === null || scrollToId === vm.id}
-            className={itemClassName}
             aria-hidden={(scrollToId ?? visibleId) !== vm.id}
           />
         ))}

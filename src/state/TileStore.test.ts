@@ -7,13 +7,13 @@ Please see LICENSE in the repository root for full details.
 
 import { expect, it } from "vitest";
 
-import { TileStore } from "./TileStore";
 import {
   mockRemoteScreenShare,
   mockRemoteMedia,
   mockRtcMembership,
   testScope,
 } from "../utils/test";
+import { TileStore } from "./TileStore";
 
 it("reuses spotlight subscriptions, but releases each removed spotlight", () => {
   const scope = testScope();

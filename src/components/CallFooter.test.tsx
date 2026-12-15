@@ -5,16 +5,16 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { TooltipProvider } from "@vector-im/compound-web";
 import { userEvent } from "@testing-library/user-event";
+import { TooltipProvider } from "@vector-im/compound-web";
+import { expect, it, vi } from "vitest";
 
-import { CallFooter } from "./CallFooter";
-import { getBasicCallViewModelEnvironment } from "../utils/test-viewmodel";
-import { alice, local } from "../utils/test-fixtures";
 import { constant } from "../state/Behavior";
+import { alice, local } from "../utils/test-fixtures";
+import { getBasicCallViewModelEnvironment } from "../utils/test-viewmodel";
 import { initializeWidget } from "../widget";
+import { CallFooter } from "./CallFooter";
 
 initializeWidget();
 vi.mock("livekit-client/e2ee-worker?worker");

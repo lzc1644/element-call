@@ -9,10 +9,10 @@ Please see LICENSE in the repository root for full details.
 import { BehaviorSubject } from "rxjs";
 
 import { type Behavior } from "./Behavior";
-import { type ObservableScope } from "./ObservableScope";
 import { type MediaViewModel } from "./media/MediaViewModel";
 import { type RingingMediaViewModel } from "./media/RingingMediaViewModel";
 import { type UserMediaViewModel } from "./media/UserMediaViewModel";
+import { type ObservableScope } from "./ObservableScope";
 
 let nextId = 0;
 function createId(): string {

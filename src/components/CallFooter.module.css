@@ -90,8 +90,8 @@ Please see LICENSE in the repository root for full details.
     "settings buttons layout";
 }
 
-:global(.cpd-theme-light) .footer.overlay .toolbar,
-:global(.cpd-theme-light-hc) .footer.overlay .toolbar {
+[data-element-call-root]:global(.cpd-theme-light) .footer.overlay .toolbar,
+[data-element-call-root]:global(.cpd-theme-light-hc) .footer.overlay .toolbar {
   --call-footer-toolbar-border: var(--cpd-color-border-interactive-secondary);
   --call-footer-toolbar-background: linear-gradient(
     135deg,
@@ -164,13 +164,6 @@ Please see LICENSE in the repository root for full details.
   }
 }
 
-.settingsOnlyShowNarrow {
-  display: none;
-}
-.settingsOnlyShowWide {
-  display: inherit;
-}
-
 /*
 With the logo hidden >500px is enough space to show overflow, buttons, layout.
 Once we exceed 500 we hide everything except the buttons.
@@ -202,13 +195,6 @@ Once we exceed 500 we hide everything except the buttons.
     justify-content: center;
     gap: var(--cpd-space-2x);
     min-inline-size: 0;
-  }
-
-  .settingsOnlyShowNarrow {
-    display: inherit;
-  }
-  .settingsOnlyShowWide {
-    display: none;
   }
 
   .settingsLogoContainer {

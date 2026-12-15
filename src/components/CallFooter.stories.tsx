@@ -5,32 +5,31 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import { BehaviorSubject, NEVER } from "rxjs";
-import { type JSX, type ReactNode, useMemo, useState } from "react";
 import { animated } from "@react-spring/web";
-import useMeasure from "react-use-measure";
-import { Link } from "@vector-im/compound-web";
-
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { CallFooter, type FooterSnapshot } from "./CallFooter";
-import inCallViewStyles from "../room/InCallView.module.css";
-import styles from "./CallFooter.module.css";
-import { useStaticViewModel } from "../state/ViewModel";
-import { ReactionsSenderContext } from "../reactions/useReactionsSender";
-import { type ReactionOption } from "../reactions";
-import { MediaDevicesContext } from "../MediaDevicesContext";
-import { MediaDevices } from "../state/MediaDevices";
-import { globalScope } from "../state/ObservableScope";
-import { constant } from "../state/Behavior";
-import { type LayoutMode } from "../state/LayoutSwitchViewModel";
-import { RootElementProvider } from "../RootElementContext";
+import { Link } from "@vector-im/compound-web";
+import { type JSX, type ReactNode, useMemo, useState } from "react";
+import useMeasure from "react-use-measure";
+import { BehaviorSubject, NEVER } from "rxjs";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+
+import { E2eeType } from "../e2ee/e2eeType";
 import { Grid, type TileProps } from "../grid/Grid";
 import { makeGridLayout } from "../grid/GridLayout";
+import { MediaDevicesContext } from "../MediaDevicesContext";
+import { ReactionsSenderContext } from "../reactions/useReactionsSender";
+import inCallViewStyles from "../room/InCallView.module.css";
+import { RootElementProvider } from "../RootElementContext";
+import { constant } from "../state/Behavior";
 import { type GridLayout } from "../state/layout-types";
-import { GridTileViewModel, type TileViewModel } from "../state/TileViewModel";
+import { type LayoutMode } from "../state/LayoutSwitchViewModel";
 import { createBaseUserMedia } from "../state/media/UserMediaViewModel";
-import { E2eeType } from "../e2ee/e2eeType";
+import { MediaDevices } from "../state/MediaDevices";
+import { globalScope } from "../state/ObservableScope";
+import { GridTileViewModel, type TileViewModel } from "../state/TileViewModel";
+import { useStaticViewModel } from "../state/ViewModel";
+import { CallFooter, type FooterSnapshot } from "./CallFooter";
+import styles from "./CallFooter.module.css";
 import { type MediaMenuSnapshot } from "./MediaMenuViewModel";
 
 // consts for tests
@@ -164,8 +163,7 @@ function CallFooterStoryWrapper({
             value={{
               supportsReactions: false,
               toggleRaisedHand: async () => Promise.resolve(),
-              sendReaction: async (reaction: ReactionOption) =>
-                Promise.resolve(),
+              sendReaction: async () => Promise.resolve(),
             }}
           >
             {participantGrid ? (
@@ -188,7 +186,7 @@ function CallFooterStoryWrapper({
                 />
               </div>
             ) : (
-              <CallFooter vm={vm} />
+              <CallFooter vm={vm}>{children}</CallFooter>
             )}
           </ReactionsSenderContext>
         </RootElementProvider>
@@ -346,8 +344,13 @@ export const AudioVideoEnabled: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
 
-    const spotlightRadio = canvas.getByRole("radio", { name: "Spotlight" });
-    await userEvent.click(spotlightRadio);
+    await userEvent.click(canvas.getByRole("button", { name: "Adjust view" }));
+    await userEvent.click(
+      await within(canvasElement.ownerDocument.body).findByRole(
+        "menuitemradio",
+        { name: "Spotlight" },
+      ),
+    );
     await expect(args.setLayout).toHaveBeenCalledWith("spotlight");
 
     const micButtonMute = canvas.getByRole("switch", {
@@ -391,7 +394,13 @@ export const SpotlightMode: Story = {
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("radio", { name: "Grid" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Adjust view" }));
+    await userEvent.click(
+      await within(canvasElement.ownerDocument.body).findByRole(
+        "menuitemradio",
+        { name: "Grid" },
+      ),
+    );
     await expect(args.setLayout).toHaveBeenCalledWith("grid");
     await userEvent.click(canvas.getByRole("switch", { name: "Share screen" }));
     await expect(args.toggleScreenSharing).toHaveBeenCalled();
@@ -438,7 +447,7 @@ export const Pip: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect(
-      within(canvasElement).queryByRole("radio", { name: "Spotlight" }),
+      within(canvasElement).queryByRole("button", { name: "Adjust view" }),
     ).not.toBeInTheDocument();
   },
 };

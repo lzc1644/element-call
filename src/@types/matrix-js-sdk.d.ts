@@ -7,16 +7,15 @@ Please see LICENSE in the repository root for full details.
 */
 
 import {
-  type ElementCallReactionEventType,
-  type ECallReactionEventContent,
-} from "../reactions";
-import {
   type CallTerminateEventContent,
   type CallTerminationEventContent,
   type ElementCallTerminateEventType,
 } from "../callTermination";
-
 import { type CallModerationEventContent } from "../callTermination/CallModeration";
+import {
+  type ElementCallReactionEventType,
+  type ECallReactionEventContent,
+} from "../reactions";
 
 // Extend Matrix JS SDK types via Typescript declaration merging to support unspecced event fields and types
 declare module "matrix-js-sdk/lib/types" {

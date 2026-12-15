@@ -24,28 +24,30 @@ import {
   type Track,
   type TrackPublication,
 } from "livekit-client";
-import { type UnstableLivekitTransport } from "matrix-js-sdk/lib/matrixrtc";
-import { BehaviorSubject } from "rxjs";
 import { type Logger } from "matrix-js-sdk/lib/logger";
+import { type UnstableLivekitTransport } from "matrix-js-sdk/lib/matrixrtc";
 import { type CallMembershipIdentityParts } from "matrix-js-sdk/lib/matrixrtc/EncryptionManager";
+import { BehaviorSubject } from "rxjs";
 
-import {
-  type ClientGetTokenParts,
-  type ClientOpenIDParts,
-  type ConnectionRole,
-  getSFUConfig,
-  type SFUConfig,
-} from "./auth";
-import { type Behavior } from "../../reactive/Behavior";
-import { type ObservableScope } from "../../reactive/ObservableScope";
 import {
   MatrixRTCError,
   InsufficientCapacityError,
   LivekitConnectionError,
+  NoMatrix2AuthorizationService,
   PeerConnectionTimeoutError,
   SFURoomCreationRestrictedError,
   UnknownRTCError,
 } from "../../errors";
+import { type Behavior } from "../../reactive/Behavior";
+import { type ObservableScope } from "../../reactive/ObservableScope";
+import {
+  type ClientGetTokenParts,
+  type ClientOpenIDParts,
+  type AuthFlow,
+  type ConnectionRole,
+  getSFUConfig,
+  type SFUConfig,
+} from "./auth";
 
 export interface ConnectionOpts {
   /** The identity parts to use on this connection */
@@ -58,6 +60,13 @@ export interface ConnectionOpts {
   serverName: string;
   /** The Matrix client, for the token exchange. */
   client: ClientGetTokenParts & ClientOpenIDParts;
+  /** The flow to authenticate with. */
+  flow: AuthFlow;
+  /**
+   * Called when the client-server API flow finds the API missing while
+   * authenticating us as a publisher.
+   */
+  onCsApiMissing: () => void;
   /** The Matrix room the session is in. */
   roomId: string;
   /** The MatrixRTC slot the session is in. */
@@ -106,6 +115,9 @@ export class Connection {
   /** The homeserver the transport belongs to. */
   public readonly serverName: string;
 
+  /** The flow that issues this connection's tokens. */
+  public readonly flow: AuthFlow;
+
   public readonly livekitRoom: LivekitRoom;
 
   private scope: ObservableScope;
@@ -134,6 +146,7 @@ export class Connection {
   protected stopped = false;
 
   private readonly client: ClientGetTokenParts & ClientOpenIDParts;
+  private readonly onCsApiMissing: () => void;
   private readonly roomId: string;
   private readonly slotId: string;
   private readonly logger: Logger;
@@ -161,6 +174,8 @@ export class Connection {
     this.transport = transport;
     this.serverName = serverName;
     this.client = client;
+    this.flow = opts.flow;
+    this.onCsApiMissing = opts.onCsApiMissing;
 
     this.remoteParticipants$ = scope.behavior(
       // Only tracks remote participants
@@ -401,16 +416,32 @@ export class Connection {
   }
 
   protected async getSFUConfig(): Promise<SFUConfig> {
-    return await getSFUConfig({
-      client: this.client,
-      membership: this.ownMembershipIdentity,
-      role: this.role,
-      transport: this.transport,
-      serverName: this.serverName,
-      roomId: this.roomId,
-      slotId: this.slotId,
-      logger: this.logger,
-    });
+    try {
+      return await getSFUConfig({
+        client: this.client,
+        membership: this.ownMembershipIdentity,
+        role: this.role,
+        flow: this.flow,
+        serverName: this.serverName,
+        roomId: this.roomId,
+        slotId: this.slotId,
+        logger: this.logger,
+      });
+    } catch (e) {
+      // If authenticating through the CS API failed and we are the publisher
+      // connection, trigger the callback before the error surfaces. If falling
+      // back to the OpenID flow is possible, the connection is stopped and
+      // replaced, so it never shows as failed.
+      //
+      // Subscriber connections are explicitly excluded here because the publishing
+      // connection may already have authenticated and delegated its delayed leave.
+      if (
+        e instanceof NoMatrix2AuthorizationService &&
+        this.role === "publisher"
+      )
+        this.onCsApiMissing();
+      throw e;
+    }
   }
 
   /**

@@ -14,13 +14,13 @@ import {
 import { BehaviorSubject } from "rxjs";
 import { describe, expect, it, vi } from "vitest";
 
-import { Epoch } from "../../reactive/ObservableScope";
 import { constant } from "../../reactive/Behavior";
+import { Epoch } from "../../reactive/ObservableScope";
+import { testScope } from "../../utils/test";
 import { type DataPacket } from "../api";
 import { type Connection, type ConnectionState } from "./Connection";
 import { ConnectionMap } from "./ConnectionMap";
 import { createDataChannel$ } from "./DataChannel";
-import { testScope } from "../../utils/test";
 import { exampleTransport } from "./test";
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -54,7 +54,7 @@ function setup(connections: Connection[]): {
   connections$: BehaviorSubject<Epoch<ConnectionMap>>;
   sendData: (topic: string, text: string) => Promise<void>;
 } {
-  const data = new ConnectionMap();
+  const data = new ConnectionMap(true);
   for (const connection of connections) data.add(connection, []);
   const connections$ = new BehaviorSubject(new Epoch(data));
   const { data$, sendData } = createDataChannel$({
@@ -99,7 +99,7 @@ describe("data$", () => {
     const second = fakeConnection("https://sfu-2");
     const { received, connections$ } = setup([first.connection]);
 
-    const data = new ConnectionMap();
+    const data = new ConnectionMap(true);
     data.add(first.connection, []);
     data.add(second.connection, []);
     connections$.next(new Epoch(data, 1));

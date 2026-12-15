@@ -6,7 +6,25 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { test, vi, onTestFinished, it, describe, expect } from "vitest";
+import {
+  type LocalVideoMediaTrack,
+  type RTCParticipation,
+  type VideoProcessor,
+} from "@element-hq/matrixrtc-sdk";
+import {
+  type IRoomTimelineData,
+  MatrixEvent,
+  MatrixEventEvent,
+  RoomEvent as MatrixRoomEvent,
+} from "matrix-js-sdk";
+import {
+  type CallMembership,
+  type IRTCNotificationContent,
+  MatrixRTCSessionEvent,
+  RTC_CALL_INTENT_AUDIO,
+} from "matrix-js-sdk/lib/matrixrtc";
+import { EventStatus } from "matrix-js-sdk/lib/models/event";
+import { deepCompare } from "matrix-js-sdk/lib/utils";
 import {
   BehaviorSubject,
   combineLatest,
@@ -20,33 +38,17 @@ import {
   Subject,
   switchMap,
 } from "rxjs";
-import {
-  type IRoomTimelineData,
-  MatrixEvent,
-  MatrixEventEvent,
-  RoomEvent as MatrixRoomEvent,
-} from "matrix-js-sdk";
-import {
-  type CallMembership,
-  type IRTCNotificationContent,
-  MatrixRTCSessionEvent,
-  RTC_CALL_INTENT_AUDIO,
-} from "matrix-js-sdk/lib/matrixrtc";
-import { deepCompare } from "matrix-js-sdk/lib/utils";
-import { EventStatus } from "matrix-js-sdk/lib/models/event";
+import { test, vi, onTestFinished, it, describe, expect } from "vitest";
 
-import { type Layout } from "../layout-types.ts";
 import {
-  mockMatrixRoomMember,
-  mockMediaDevices,
-  mockMuteStates,
-  flushPromises,
-  mockRemoteParticipant,
-  withTestScheduler,
-  mockRtcMembership,
-  testScope,
-  type MockRTCSession,
-} from "../../utils/test.ts";
+  CallTerminationEventType,
+  ElementCallTerminateEventType,
+  type TerminationEvent,
+} from "../../callTermination";
+import { MatrixRTCMode } from "../../config/ConfigOptions.ts";
+import { type HostRequest, nullHostBridge } from "../../HostBridge.ts";
+import { computeUrlParams } from "../../UrlParams.ts";
+import { getValue } from "../../utils/observable.ts";
 import {
   alice,
   aliceId,
@@ -62,39 +64,39 @@ import {
   localRtcMemberDevice2,
 } from "../../utils/test-fixtures.ts";
 import {
+  mockMatrixRoomMember,
+  mockMediaDevices,
+  mockMuteStates,
+  flushPromises,
+  mockRemoteParticipant,
+  withTestScheduler,
+  mockRtcMembership,
+  testScope,
+  type MockRTCSession,
+} from "../../utils/test.ts";
+import { initializeWidget } from "../../widget.ts";
+import { type BackgroundEffectsState } from "../BackgroundEffects";
+import { type Behavior, constant } from "../Behavior.ts";
+import { type Layout } from "../layout-types.ts";
+import {
   MediaDevices,
   type SelectedAudioOutputDevice,
 } from "../MediaDevices.ts";
+import { type Handler, MuteState } from "../MuteStates.ts";
 import { type ObservableScope } from "../ObservableScope.ts";
-import { getValue } from "../../utils/observable.ts";
-import { type Behavior, constant } from "../Behavior.ts";
+import {
+  callViewModelOptionsFromParams,
+  initialPublishRequests,
+} from "./CallViewModel.ts";
+import {
+  type CallViewModel,
+  type CallViewModelOptions,
+} from "./CallViewModel.ts";
 import {
   localParticipant,
   type Participant,
   withCallViewModel as withCallViewModelInMode,
 } from "./CallViewModelTestUtils.ts";
-import { MatrixRTCMode } from "../../config/ConfigOptions.ts";
-import { initializeWidget } from "../../widget.ts";
-import {
-  CallTerminationEventType,
-  ElementCallTerminateEventType,
-  type TerminationEvent,
-} from "../../callTermination";
-import { computeUrlParams } from "../../UrlParams.ts";
-import {
-  type CallViewModel,
-  type CallViewModelOptions,
-  callViewModelOptionsFromParams,
-  initialPublishRequests,
-} from "./CallViewModel.ts";
-import { type HostRequest, nullHostBridge } from "../../HostBridge.ts";
-import { type Handler, MuteState } from "../MuteStates.ts";
-import {
-  type LocalVideoMediaTrack,
-  type RTCParticipation,
-  type VideoProcessor,
-} from "@element-hq/matrixrtc-sdk";
-import { type BackgroundEffectsState } from "../BackgroundEffects";
 
 initializeWidget();
 

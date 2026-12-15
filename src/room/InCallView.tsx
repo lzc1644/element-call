@@ -6,7 +6,19 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import {
+  type EncryptionSystem,
+  type LocalMedia,
+  MatrixRTCMode,
+} from "@element-hq/matrixrtc-sdk";
+import {
+  type RTCParticipationOptions,
+  type RTCSlot,
+  constant,
+} from "@element-hq/matrixrtc-sdk";
+import classNames from "classnames";
 import { type MatrixClient, type Room as MatrixRoom } from "matrix-js-sdk";
+import { logger as rootLogger } from "matrix-js-sdk/lib/logger";
 import {
   type FC,
   type PointerEvent as ReactPointerEvent,
@@ -18,67 +30,43 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
+import { useTranslation } from "react-i18next";
 import useMeasure from "react-use-measure";
 import { type Observable } from "rxjs";
-import classNames from "classnames";
-import { logger as rootLogger } from "matrix-js-sdk/lib/logger";
-import { useTranslation } from "react-i18next";
 
-import { Header, LeftNav, RightNav, RoomHeaderInfo } from "../Header";
-import { HeaderStyle, useUrlParams } from "../UrlParams";
-import { useCallViewKeyboardShortcuts } from "../useCallViewKeyboardShortcuts";
-import { useHostBridge } from "../HostBridge.ts";
-import { useRootElement } from "../RootElementContext";
-import { observeElementSize$ } from "../utils/elementSize";
-import styles from "./InCallView.module.css";
-import { GridTile } from "../tile/GridTile";
 import {
-  SettingsModal,
-  type SettingsClientParts,
-  defaultSettingsTab,
-} from "../settings/SettingsModal";
-import { useRageshakeRequestModal } from "../settings/submit-rageshake";
-import { RageshakeRequestModal } from "./RageshakeRequestModal";
-import { useWakeLock } from "../useWakeLock";
-import { useMergedRefs } from "../useMergedRefs";
-import { type MuteStates } from "../state/MuteStates";
-import { type MatrixInfo } from "./VideoPreview";
+  useAppBarHidden,
+  useAppBarSecondaryButton,
+  useAppBarSubtitle,
+} from "../AppBar.tsx";
+import { HeaderToggleButton } from "../button";
+import { SettingsIconButton } from "../button/Button.tsx";
 import { InviteButton } from "../button/InviteButton";
-import {
-  type CallViewModel,
-  callViewModelOptionsFromParams,
-  type CaptureSettings,
-  createCallViewModel$,
-  initialPublishRequests,
-} from "../state/CallViewModel/CallViewModel.ts";
-import { Grid, type TileProps } from "../grid/Grid";
-import { SpotlightTile } from "../tile/SpotlightTile";
-import {
-  type EncryptionSystem,
-  type LocalMedia,
-  type MatrixRTCMode,
-} from "@element-hq/matrixrtc-sdk";
+import { type CallMatrixBackend } from "../CallMatrixBackend";
+import { CallFooter, type FooterSnapshot } from "../components/CallFooter.tsx";
+import { createCallFooterViewModel } from "../components/CallFooterViewModel.tsx";
+import { Config } from "../config/Config";
 import { E2eeType } from "../e2ee/e2eeType";
-import { makeGridLayout } from "../grid/GridLayout";
 import { type CallLayoutOutputs } from "../grid/CallLayout";
+import { Grid, type TileProps } from "../grid/Grid";
+import { makeGridLayout } from "../grid/GridLayout";
 import { makeOneOnOneDesktopLayout } from "../grid/OneOnOneDesktopLayout";
 import { makeOneOnOneMobileLayout } from "../grid/OneOnOneMobileLayout";
 import { makeSpotlightExpandedLayout } from "../grid/SpotlightExpandedLayout";
 import { makeSpotlightLandscapeLayout } from "../grid/SpotlightLandscapeLayout";
 import { makeSpotlightPortraitLayout } from "../grid/SpotlightPortraitLayout";
-import { GridTileViewModel, type TileViewModel } from "../state/TileViewModel";
+import { Header, LeftNav, RightNav, RoomHeaderInfo } from "../Header";
+import { useHostBridge } from "../HostBridge.ts";
+import { useMediaDevices } from "../MediaDevicesContext.ts";
+import overlayStyles from "../Overlay.module.css";
+import { ReactionsReader } from "../reactions/ReactionsReader";
 import {
   ReactionsSenderProvider,
   useReactionsSender,
 } from "../reactions/useReactionsSender";
-import { ReactionsAudioRenderer } from "./ReactionAudioRenderer";
-import { ReactionsOverlay } from "./ReactionsOverlay";
-import { CallEventAudioRenderer } from "./CallEventAudioRenderer";
-import {
-  type RTCParticipationOptions,
-  type RTCSlot,
-  constant,
-} from "@element-hq/matrixrtc-sdk";
+import { useRootElement } from "../RootElementContext";
+import { type DeveloperSettingsSnapshot } from "../settings/DeveloperSettingsTab.tsx";
+import { createDeveloperSettingsTabViewModel } from "../settings/DeveloperSettingsTabViewModel.ts";
 import {
   advancedCamera,
   advancedScreenShare,
@@ -97,42 +85,54 @@ import {
   screenShareFramerate,
   screenShareResolution,
 } from "../settings/settings";
-import { Config } from "../config/Config";
+import {
+  SettingsModal,
+  type SettingsClientParts,
+  defaultSettingsTab,
+} from "../settings/SettingsModal";
+import { useRageshakeRequestModal } from "../settings/submit-rageshake";
 import {
   type CallNotificationWrapper,
   createSentCallNotification$,
 } from "../state/CallViewModel/CallNotificationLifecycle.ts";
-import { ReactionsReader } from "../reactions/ReactionsReader";
-import { MemberAudioRenderer } from "../tracks/MemberAudioRenderer.tsx";
-import { muteAllAudio$ } from "../state/MuteAllAudioModel.ts";
-import { useMediaDevices } from "../MediaDevicesContext.ts";
-import { EarpieceOverlay } from "./EarpieceOverlay.tsx";
 import {
-  useAppBarHidden,
-  useAppBarSecondaryButton,
-  useAppBarSubtitle,
-} from "../AppBar.tsx";
-import { useBehavior } from "../useBehavior.ts";
-import { useValueBehavior } from "../useValueBehavior.ts";
-import { Toast } from "../Toast.tsx";
-import overlayStyles from "../Overlay.module.css";
-import { useBackgroundEffectsState$ } from "../tracks/BackgroundEffectsContext";
-import { type Layout } from "../state/layout-types.ts";
-import { ObservableScope } from "../state/ObservableScope.ts";
-import { CallFooter, type FooterSnapshot } from "../components/CallFooter.tsx";
-import { HeaderToggleButton } from "../button";
-import { SettingsIconButton } from "../button/Button.tsx";
-import { type CallMatrixBackend } from "../CallMatrixBackend";
-import { createCallFooterViewModel } from "../components/CallFooterViewModel.tsx";
-import { createDeveloperSettingsTabViewModel } from "../settings/DeveloperSettingsTabViewModel.ts";
-import { type DeveloperSettingsSnapshot } from "../settings/DeveloperSettingsTab.tsx";
-import { type ViewModel } from "../state/ViewModel.ts";
-import { RingingStatus } from "../tile/RingingStatus.tsx";
-import { RingingAudioRenderer } from "./RingingAudioRenderer.tsx";
+  type CallViewModel,
+  callViewModelOptionsFromParams,
+  type CaptureSettings,
+  createCallViewModel$,
+  initialPublishRequests,
+} from "../state/CallViewModel/CallViewModel.ts";
 import {
   createFullscreenViewModel,
   type FullscreenViewModel,
 } from "../state/FullscreenViewModel";
+import { type Layout } from "../state/layout-types.ts";
+import { muteAllAudio$ } from "../state/MuteAllAudioModel.ts";
+import { type MuteStates } from "../state/MuteStates";
+import { ObservableScope } from "../state/ObservableScope.ts";
+import { GridTileViewModel, type TileViewModel } from "../state/TileViewModel";
+import { type ViewModel } from "../state/ViewModel.ts";
+import { GridTile } from "../tile/GridTile";
+import { RingingStatus } from "../tile/RingingStatus.tsx";
+import { SpotlightTile } from "../tile/SpotlightTile";
+import { Toast } from "../Toast.tsx";
+import { useBackgroundEffectsState$ } from "../tracks/BackgroundEffectsContext";
+import { MemberAudioRenderer } from "../tracks/MemberAudioRenderer.tsx";
+import { HeaderStyle, useUrlParams } from "../UrlParams";
+import { useBehavior } from "../useBehavior.ts";
+import { useCallViewKeyboardShortcuts } from "../useCallViewKeyboardShortcuts";
+import { useMergedRefs } from "../useMergedRefs";
+import { useValueBehavior } from "../useValueBehavior.ts";
+import { useWakeLock } from "../useWakeLock";
+import { observeElementSize$ } from "../utils/elementSize";
+import { CallEventAudioRenderer } from "./CallEventAudioRenderer";
+import { EarpieceOverlay } from "./EarpieceOverlay.tsx";
+import styles from "./InCallView.module.css";
+import { RageshakeRequestModal } from "./RageshakeRequestModal";
+import { ReactionsAudioRenderer } from "./ReactionAudioRenderer";
+import { ReactionsOverlay } from "./ReactionsOverlay";
+import { RingingAudioRenderer } from "./RingingAudioRenderer.tsx";
+import { type MatrixInfo } from "./VideoPreview";
 
 declare module "react" {
   interface CSSProperties {
@@ -206,6 +206,8 @@ export interface ActiveCallProps extends Omit<
   e2eeSystem: EncryptionSystem;
   /** The tracks the lobby opened, for the join to publish. */
   media: LocalMedia;
+  /** Whether the homeserver supports sticky events (MSC4354), which Matrix 2.0 needs. */
+  stickyEventsSupported: boolean;
   // TODO refactor those reasons into an enum
   onLeft: (
     reason:
@@ -247,7 +249,7 @@ export const ActiveCall: FC<ActiveCallProps> = (props) => {
 
     const capture = captureSettings();
     const rtcParticipation = props.slot.join({
-      ...rtcParticipationOptions(urlParams),
+      ...rtcParticipationOptions(urlParams, props.stickyEventsSupported),
       // Without a lobby nothing was captured and the join captures itself
       publish:
         props.media.requests.length > 0
@@ -308,6 +310,7 @@ export const ActiveCall: FC<ActiveCallProps> = (props) => {
     backgroundEffectsState$,
     props.client,
     props.media,
+    props.stickyEventsSupported,
     rootElement,
   ]);
 
@@ -718,7 +721,6 @@ export const InCallView: FC<InCallViewProps> = ({
             showRingingStatus={showRingingStatus}
             focusable={!contentObscured}
             className={classNames(className, styles.tile)}
-            itemClassName={styles.spotlightItem}
             style={style}
           />
         );
@@ -743,7 +745,6 @@ export const InCallView: FC<InCallViewProps> = ({
       return (
         <SpotlightTile
           className={styles.tile}
-          itemClassName={styles.spotlightItem}
           data-maximised
           vm={layout.spotlight}
           expanded
@@ -837,10 +838,6 @@ export const InCallView: FC<InCallViewProps> = ({
     />,
   );
 
-  // Only hide the settings button if we have an AppBar header and we are showing the header
-  const footer = footerVm !== null && (
-    <CallFooter className={styles.footer} ref={footerRef} vm={footerVm} />
-  );
   const connectedTransports = useBehavior(vm.connectedTransports$);
   const localMember = useBehavior(vm.localMember$);
   const localTransport = useBehavior(
@@ -889,7 +886,7 @@ export const InCallView: FC<InCallViewProps> = ({
       {moderationToast}
       {earpieceOverlay}
       <ReactionsOverlay vm={vm} />
-      {footer}
+      <CallFooter className={styles.footer} ref={footerRef} vm={footerVm} />
       {showModals && (
         <>
           <RageshakeRequestModal {...rageshakeRequestModalProps} />
@@ -967,16 +964,24 @@ export function captureSettings(): CaptureSettings {
  */
 export function rtcParticipationOptions(
   urlParams: ReturnType<typeof useUrlParams>,
+  stickyEventsSupported: boolean,
 ): Omit<RTCParticipationOptions, "publish"> {
   const config = Config.get();
   const session = config.matrix_rtc_session;
+  // matrix_rtc_mode in config.json overrides the user's Developer Settings
+  // choice. We merely sample the current mode here, so the user would need
+  // to manually rejoin to switch to a different one.
+  let matrixRTCMode =
+    (config.matrix_rtc_mode as MatrixRTCMode | undefined) ??
+    matrixRTCModeSetting.value$.value;
+  if (matrixRTCMode === MatrixRTCMode.Matrix_2_0 && !stickyEventsSupported) {
+    rootLogger.warn(
+      "Homeserver does not support sticky events (MSC4354), falling back from Matrix 2.0 to compatibility mode",
+    );
+    matrixRTCMode = MatrixRTCMode.Compatibility;
+  }
   return {
-    // matrix_rtc_mode in config.json overrides the user's Developer Settings
-    // choice. We merely sample the current mode here, so the user would need
-    // to manually rejoin to switch to a different one.
-    matrixRTCMode:
-      (config.matrix_rtc_mode as MatrixRTCMode | undefined) ??
-      matrixRTCModeSetting.value$.value,
+    matrixRTCMode,
     sendNotificationType: urlParams.sendNotificationType,
     callIntent: urlParams.callIntent,
     timings: {

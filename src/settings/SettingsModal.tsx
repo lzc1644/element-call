@@ -5,44 +5,51 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import {
+  Button,
+  CheckboxControl,
+  HelpMessage,
+  InlineField,
+  Label,
+  Root as Form,
+  Separator,
+} from "@vector-im/compound-web";
+import { type MatrixClient } from "matrix-js-sdk";
 import { type FC, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Root as Form, Separator } from "@vector-im/compound-web";
-import { type MatrixClient } from "matrix-js-sdk";
 
-import { Modal } from "../Modal";
-import styles from "./SettingsModal.module.css";
-import { type Tab, TabContainer } from "../tabs/Tabs";
-import { ProfileSettingsTab } from "./ProfileSettingsTab";
-import { FeedbackSettingsTab } from "./FeedbackSettingsTab";
-import { iosDeviceMenu$ } from "../state/MediaDevices";
-import { useMediaDevices } from "../MediaDevicesContext";
 import { useHostBridge } from "../HostBridge";
+import { useMediaDevices } from "../MediaDevicesContext";
+import { Modal } from "../Modal";
+import { Slider } from "../Slider";
+import { iosDeviceMenu$ } from "../state/MediaDevices";
+import { type ViewModel } from "../state/ViewModel.ts";
+import { type Tab, TabContainer } from "../tabs/Tabs";
+import {
+  parseEffect,
+  serializeEffect,
+} from "../tracks/backgroundEffectCatalog";
+import { useBackgroundEffects } from "../tracks/BackgroundEffectsContext";
+import { useUrlParams } from "../UrlParams";
+import { useBehavior } from "../useBehavior";
+import {
+  DeveloperSettingsTab,
+  type DeveloperSettingsSnapshot,
+  type TransportInfo,
+} from "./DeveloperSettingsTab";
+import { outOfCallDeveloperSettingsTabViewModel } from "./DeveloperSettingsTabViewModel";
+import { DeviceSelection } from "./DeviceSelection";
+import { FeedbackSettingsTab } from "./FeedbackSettingsTab";
+import { PreferencesSettingsTab } from "./PreferencesSettingsTab";
+import { ProfileSettingsTab } from "./ProfileSettingsTab";
 import {
   useSetting,
   soundEffectVolume as soundEffectVolumeSetting,
   backgroundEffect as backgroundEffectSetting,
   developerMode,
 } from "./settings";
-import { PreferencesSettingsTab } from "./PreferencesSettingsTab";
-import { Slider } from "../Slider";
-import { DeviceSelection } from "./DeviceSelection";
-import { useBackgroundEffects } from "../tracks/BackgroundEffectsContext";
-import {
-  parseEffect,
-  serializeEffect,
-} from "../tracks/backgroundEffectCatalog";
-import {
-  DeveloperSettingsTab,
-  type DeveloperSettingsSnapshot,
-  type TransportInfo,
-} from "./DeveloperSettingsTab";
-import { FieldRow, InputField } from "../input/Input";
+import styles from "./SettingsModal.module.css";
 import { useSubmitRageshake } from "./submit-rageshake";
-import { useUrlParams } from "../UrlParams";
-import { useBehavior } from "../useBehavior";
-import { type ViewModel } from "../state/ViewModel.ts";
-import { outOfCallDeveloperSettingsTabViewModel } from "./DeveloperSettingsTabViewModel";
 
 type SettingsTab =
   | "audio"
@@ -111,23 +118,31 @@ export const SettingsModal: FC<Props> = ({
       <>
         <h4>{t("settings.background_blur_header")}</h4>
 
-        <FieldRow>
-          <InputField
-            id="activateBackgroundBlur"
-            label={t("settings.background_blur_label")}
-            description={
-              supported ? "" : t("settings.blur_not_supported_by_browser")
+        <Form>
+          <InlineField
+            name="activateBackgroundBlur"
+            control={
+              <CheckboxControl
+                checked={blurActive}
+                onChange={(b): void =>
+                  setEffect(
+                    serializeEffect({
+                      kind: b.target.checked ? "blur" : "none",
+                    }),
+                  )
+                }
+                disabled={!supported}
+              />
             }
-            type="checkbox"
-            checked={blurActive}
-            onChange={(b): void =>
-              setEffect(
-                serializeEffect({ kind: b.target.checked ? "blur" : "none" }),
-              )
-            }
-            disabled={!supported}
-          />
-        </FieldRow>
+          >
+            <Label>{t("settings.background_blur_label")}</Label>
+            {!supported && (
+              <HelpMessage>
+                {t("settings.blur_not_supported_by_browser")}
+              </HelpMessage>
+            )}
+          </InlineField>
+        </Form>
       </>
     );
   };

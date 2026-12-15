@@ -17,43 +17,6 @@ Please see LICENSE in the repository root for full details.
   overflow: hidden;
 }
 
-/* Normally the footer uses a transparent background to allow our expressive
-page gradients to shine through. However, we sometimes need to visually separate
-it from the content underneath. If the call layout is overflowing, or if the
-spotlight tile is maximised and displaying video, apply a gradient background.
-Keep the expanded picture unobscured when members are explicitly hidden.
-Mobile overlays leave the root gradient and participant tiles unobscured. */
-:global(
-    [data-element-call-root]:not(
-      [data-platform="android"],
-      [data-platform="ios"]
-    )
-  )
-  .inRoom:not(
-    [data-layout="spotlight-expanded"][data-members-hidden="true"]
-  ).overflowing
-  > .footer,
-:global(
-    [data-element-call-root]:not(
-      [data-platform="android"],
-      [data-platform="ios"]
-    )
-  )
-  .inRoom:not(
-    [data-layout="spotlight-expanded"][data-members-hidden="true"]
-  ):has(
-    .fixedGrid
-      > .tile[data-maximised="true"]
-      .spotlightItem[data-background="transparent"][data-video-enabled="true"][aria-hidden="false"]
-  )
-  > .footer {
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    var(--cpd-color-bg-canvas-default) 100%
-  );
-}
-
 .header {
   position: relative;
   flex-shrink: 0;
@@ -131,19 +94,19 @@ Mobile overlays leave the root gradient and participant tiles unobscured. */
 }
 
 /* Keep scroll clearance when controls are revealed by focus or an open menu. */
-:global([data-element-call-root][data-platform="android"]) .media,
-:global([data-element-call-root][data-platform="ios"]) .media {
+[data-element-call-root][data-platform="android"] .media,
+[data-element-call-root][data-platform="ios"] .media {
   --call-footer-clearance: 0px;
 }
 
-:global([data-element-call-root][data-platform="android"])
+[data-element-call-root][data-platform="android"]
   .inRoom:has(
     > .footer[data-controls-visible="true"],
     > .footer :focus-visible,
     > .footer [aria-expanded="true"]
   )
   > .media,
-:global([data-element-call-root][data-platform="ios"])
+[data-element-call-root][data-platform="ios"]
   .inRoom:has(
     > .footer[data-controls-visible="true"],
     > .footer :focus-visible,
@@ -153,9 +116,9 @@ Mobile overlays leave the root gradient and participant tiles unobscured. */
   --call-footer-clearance: var(--call-footer-height);
 }
 
-:global([data-element-call-root][data-platform="android"])
+[data-element-call-root][data-platform="android"]
   .scrollingGrid[data-scrollable="true"],
-:global([data-element-call-root][data-platform="ios"])
+[data-element-call-root][data-platform="ios"]
   .scrollingGrid[data-scrollable="true"] {
   inset-block-end: 0;
   scroll-padding-block-end: var(--call-footer-clearance);
@@ -163,10 +126,10 @@ Mobile overlays leave the root gradient and participant tiles unobscured. */
 
 /* Extra scroll travel, not a shorter viewport: the last row can clear visible
 controls without a permanent empty strip below the participant tiles. */
-:global([data-element-call-root][data-platform="android"])
+[data-element-call-root][data-platform="android"]
   .inRoom.overflowing
   .scrollingGrid[data-scrollable="true"]::after,
-:global([data-element-call-root][data-platform="ios"])
+[data-element-call-root][data-platform="ios"]
   .inRoom.overflowing
   .scrollingGrid[data-scrollable="true"]::after {
   content: "";

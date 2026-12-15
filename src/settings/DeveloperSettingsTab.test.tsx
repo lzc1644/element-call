@@ -5,31 +5,34 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
-import { render, waitFor, screen } from "@testing-library/react";
-import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { TooltipProvider } from "@vector-im/compound-web";
-
-import type { MatrixClient } from "matrix-js-sdk";
-import {
-  DeveloperSettingsTab,
-  type DeveloperSettingsSnapshot,
-  type TransportInfo,
-} from "./DeveloperSettingsTab";
-import { outOfCallDeveloperSettingsTabViewModel } from "./DeveloperSettingsTabViewModel";
-import { createStaticViewModel } from "../state/ViewModel";
-import {
-  customTransport as customTransportSetting,
-  enableExtendedLivekitLogs as enableExtendedLivekitLogsSetting,
-  matrixRTCMode as matrixRTCModeSetting,
-} from "./settings";
 import {
   authenticateWithTransport,
   constant,
   MatrixRTCMode,
 } from "@element-hq/matrixrtc-sdk";
 import type * as MatrixRTCSdk from "@element-hq/matrixrtc-sdk";
+import { render, waitFor, screen } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { TooltipProvider } from "@vector-im/compound-web";
+import type { MatrixClient } from "matrix-js-sdk";
+import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
+
+import { LeaveToHomeProvider } from "../LeaveToHomeContext";
+import { GroupCallErrorBoundary } from "../room/GroupCallErrorBoundary";
+import { createStaticViewModel } from "../state/ViewModel";
+import { ElementCallError, ErrorCode } from "../utils/errors";
 import { exampleTransport, mockConfig } from "../utils/test";
+import {
+  DeveloperSettingsTab,
+  type DeveloperSettingsSnapshot,
+  type TransportInfo,
+} from "./DeveloperSettingsTab";
+import { outOfCallDeveloperSettingsTabViewModel } from "./DeveloperSettingsTabViewModel";
+import {
+  customTransport as customTransportSetting,
+  enableExtendedLivekitLogs as enableExtendedLivekitLogsSetting,
+  matrixRTCMode as matrixRTCModeSetting,
+} from "./settings";
 
 // Mock url params hook to avoid environment-dependent snapshot churn.
 vi.mock("../UrlParams", () => ({
@@ -422,6 +425,54 @@ describe("DeveloperSettingsTab", () => {
         expect(checkedValue).toBeChecked();
       },
     );
+
+    it("shows the compatibility fallback when matrix_2_0 is forced but the homeserver lacks sticky events", async () => {
+      mockConfig({ matrix_rtc_mode: MatrixRTCMode.Matrix_2_0 });
+      const client = createMockMatrixClient();
+      vi.mocked(client.doesServerSupportUnstableFeature).mockResolvedValue(
+        false,
+      );
+
+      render(
+        <TooltipProvider>
+          <DeveloperSettingsTab
+            client={client}
+            env={{} as unknown as ImportMetaEnv}
+            vm={outOfCallDeveloperSettingsTabViewModel}
+          />
+        </TooltipProvider>,
+      );
+
+      expect(
+        await screen.findByText(/calls fall back to compatibility mode/),
+      ).toBeInTheDocument();
+      const radios = getModeRadios();
+      expect(radios.compatibility).toBeChecked();
+      expect(radios.matrix20).not.toBeChecked();
+    });
+
+    it("shows no fallback when matrix_2_0 is forced and the homeserver has sticky events", async () => {
+      mockConfig({ matrix_rtc_mode: MatrixRTCMode.Matrix_2_0 });
+      const client = createMockMatrixClient();
+
+      render(
+        <TooltipProvider>
+          <DeveloperSettingsTab
+            client={client}
+            env={{} as unknown as ImportMetaEnv}
+            vm={outOfCallDeveloperSettingsTabViewModel}
+          />
+        </TooltipProvider>,
+      );
+
+      await waitFor(() =>
+        expect(client.doesServerSupportUnstableFeature).toHaveBeenCalled(),
+      );
+      expect(
+        screen.queryByText(/calls fall back to compatibility mode/),
+      ).toBeNull();
+      expect(getModeRadios().matrix20).toBeChecked();
+    });
   });
 
   describe("KeyRotationStatus", () => {
@@ -491,6 +542,40 @@ describe("DeveloperSettingsTab", () => {
           screen.queryByText(/Media key rotation:/),
         ).not.toBeInTheDocument(),
       );
+    });
+  });
+  describe("throw test error", () => {
+    it("throws an ElementCallError that the error boundary shows", async () => {
+      const user = userEvent.setup();
+      const client = createMockMatrixClient();
+      const onError = vi.fn();
+
+      render(
+        <LeaveToHomeProvider value={vi.fn()}>
+          <GroupCallErrorBoundary
+            onError={onError}
+            recoveryActionHandler={vi.fn()}
+          >
+            <TooltipProvider>
+              <DeveloperSettingsTab
+                client={client}
+                env={{} as unknown as ImportMetaEnv}
+                vm={outOfCallDeveloperSettingsTabViewModel}
+              />
+            </TooltipProvider>
+          </GroupCallErrorBoundary>
+        </LeaveToHomeProvider>,
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: "Throw test error" }),
+      );
+
+      expect(await screen.findByText("Something went wrong")).toBeVisible();
+      expect(onError).toHaveBeenCalledOnce();
+      const error = onError.mock.calls[0][0] as unknown;
+      expect(error).toBeInstanceOf(ElementCallError);
+      expect((error as ElementCallError).code).toBe(ErrorCode.UNKNOWN_ERROR);
     });
   });
 });

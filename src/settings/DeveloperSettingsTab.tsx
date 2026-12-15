@@ -6,6 +6,29 @@ Please see LICENSE in the repository root for full details.
 */
 
 import {
+  authenticateWithTransport,
+  type TransportMetadata,
+} from "@element-hq/matrixrtc-sdk";
+import {
+  Button,
+  EditInPlace,
+  ErrorMessage,
+  Root as Form,
+  Heading,
+  HelpMessage,
+  InlineField,
+  Label,
+  RadioControl,
+  CheckboxControl,
+  Separator,
+} from "@vector-im/compound-web";
+import {
+  UNSTABLE_MSC4354_STICKY_EVENTS,
+  type MatrixClient,
+} from "matrix-js-sdk";
+import { logger } from "matrix-js-sdk/lib/logger";
+import { type UnstableLivekitTransport } from "matrix-js-sdk/lib/matrixrtc";
+import {
   type ChangeEvent,
   type FC,
   type ReactNode,
@@ -15,26 +38,16 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  UNSTABLE_MSC4354_STICKY_EVENTS,
-  type MatrixClient,
-} from "matrix-js-sdk";
-import { logger } from "matrix-js-sdk/lib/logger";
-import { type UnstableLivekitTransport } from "matrix-js-sdk/lib/matrixrtc";
-import {
-  EditInPlace,
-  ErrorMessage,
-  Root as Form,
-  Heading,
-  HelpMessage,
-  InlineField,
-  Label,
-  RadioControl,
-  Separator,
-} from "@vector-im/compound-web";
 
-import { FieldRow, InputField } from "../input/Input";
 import { Config } from "../config/Config";
+import { MatrixRTCMode } from "../config/ConfigOptions";
+import { FieldRow, InputField } from "../input/Input";
+import { Slider } from "../Slider";
+import { type ViewModel } from "../state/ViewModel.ts";
+import { useUrlParams } from "../UrlParams";
+import { useBehavior } from "../useBehavior";
+import { type ElementCallError, UnknownCallError } from "../utils/errors.ts";
+import styles from "./DeveloperSettingsTab.module.css";
 import {
   type Setting,
   useSetting,
@@ -61,17 +74,7 @@ import {
   type VideoCodec,
   enableExtendedLivekitLogs as enableExtendedLivekitLogsSetting,
 } from "./settings";
-import { MatrixRTCMode } from "../config/ConfigOptions";
-import styles from "./DeveloperSettingsTab.module.css";
 import settingsStyles from "./SettingsModal.module.css";
-import { Slider } from "../Slider";
-import { useUrlParams } from "../UrlParams";
-import {
-  authenticateWithTransport,
-  type TransportMetadata,
-} from "@element-hq/matrixrtc-sdk";
-import { useBehavior } from "../useBehavior";
-import { type ViewModel } from "../state/ViewModel.ts";
 
 /**
  * The state of MatrixRTC's media key rotation.
@@ -146,7 +149,10 @@ export const DeveloperSettingsTab: FC<Props> = ({
     debugTileLayoutSetting,
   );
 
-  const [stickyEventsSupported, setStickyEventsSupported] = useState(false);
+  // null until the homeserver has answered
+  const [stickyEventsSupported, setStickyEventsSupported] = useState<
+    boolean | null
+  >(null);
   useEffect(() => {
     client
       .doesServerSupportUnstableFeature(UNSTABLE_MSC4354_STICKY_EVENTS)
@@ -155,6 +161,8 @@ export const DeveloperSettingsTab: FC<Props> = ({
       })
       .catch((ex) => {
         logger.warn("Failed to check if sticky events are supported", ex);
+        // As the call does
+        setStickyEventsSupported(false);
       });
   }, [client]);
 
@@ -170,7 +178,13 @@ export const DeveloperSettingsTab: FC<Props> = ({
     | MatrixRTCMode
     | undefined;
   const matrixRTCModeForced = configMatrixRTCMode !== undefined;
-  const effectiveMatrixRTCMode = configMatrixRTCMode ?? matrixRTCMode;
+  // The call joins in compatibility mode instead, see `rtcParticipationOptions`
+  const stickyFallback =
+    configMatrixRTCMode === MatrixRTCMode.Matrix_2_0 &&
+    stickyEventsSupported === false;
+  const effectiveMatrixRTCMode = stickyFallback
+    ? MatrixRTCMode.Compatibility
+    : (configMatrixRTCMode ?? matrixRTCMode);
 
   const [showConnectionStats, setShowConnectionStats] = useSetting(
     showConnectionStatsSetting,
@@ -200,6 +214,22 @@ export const DeveloperSettingsTab: FC<Props> = ({
   const [muteAllAudio, setMuteAllAudio] = useSetting(muteAllAudioSetting);
 
   const urlParams = useUrlParams();
+
+  // An error thrown from a click handler never reaches an error boundary, so
+  // the button only records it and the next render throws it instead.
+  const [errorToThrow, setErrorToThrow] = useState<ElementCallError | null>(
+    null,
+  );
+  const throwTestError = useCallback(
+    () =>
+      setErrorToThrow(
+        new UnknownCallError(
+          new Error("Test error thrown from the developer settings"),
+        ),
+      ),
+    [],
+  );
+  if (errorToThrow !== null) throw errorToThrow;
 
   const MediaQualitySettings: React.FC<{
     id: string;
@@ -237,16 +267,20 @@ export const DeveloperSettingsTab: FC<Props> = ({
     return (
       <>
         <h4>{header}</h4>
-        <FieldRow>
-          <InputField
-            id={`${id}Toggle`}
-            label={toggleLabel}
-            description={description}
-            type="checkbox"
-            checked={advancedEnabled}
-            onChange={(e): void => setAdvancedEnabled(e.target.checked)}
-          />
-        </FieldRow>
+        <Form>
+          <InlineField
+            name={`${id}Toggle`}
+            control={
+              <CheckboxControl
+                checked={advancedEnabled}
+                onChange={(e): void => setAdvancedEnabled(e.target.checked)}
+              />
+            }
+          >
+            <Label>{toggleLabel}</Label>
+            <HelpMessage>{description}</HelpMessage>
+          </InlineField>
+        </Form>
         {advancedEnabled && (
           <>
             <div className={settingsStyles.volumeSlider}>
@@ -346,36 +380,47 @@ export const DeveloperSettingsTab: FC<Props> = ({
             "Changes apply on next call join.",
           )}
         </p>
-        <FieldRow>
-          <InputField
-            id="echoCancellation"
-            label={t("settings.echo_cancellation_label", "Echo cancellation")}
-            type="checkbox"
-            checked={echoCancellation}
-            onChange={(e): void => setEchoCancellation(e.target.checked)}
-          />
-        </FieldRow>
-        <FieldRow>
-          <InputField
-            id="noiseSuppression"
-            label={t("settings.noise_suppression_label", "Noise suppression")}
-            type="checkbox"
-            checked={noiseSuppression}
-            onChange={(e): void => setNoiseSuppression(e.target.checked)}
-          />
-        </FieldRow>
-        <FieldRow>
-          <InputField
-            id="autoGainControl"
-            label={t(
-              "settings.auto_gain_control_label",
-              "Automatic gain control",
-            )}
-            type="checkbox"
-            checked={autoGainControl}
-            onChange={(e): void => setAutoGainControl(e.target.checked)}
-          />
-        </FieldRow>
+        <Form>
+          <InlineField
+            name="echoCancellation"
+            control={
+              <CheckboxControl
+                checked={echoCancellation}
+                onChange={(e): void => setEchoCancellation(e.target.checked)}
+              />
+            }
+          >
+            <Label>
+              {t("settings.echo_cancellation_label", "Echo cancellation")}
+            </Label>
+          </InlineField>
+          <InlineField
+            name="noiseSuppression"
+            control={
+              <CheckboxControl
+                checked={noiseSuppression}
+                onChange={(e): void => setNoiseSuppression(e.target.checked)}
+              />
+            }
+          >
+            <Label>
+              {t("settings.noise_suppression_label", "Noise suppression")}
+            </Label>
+          </InlineField>
+          <InlineField
+            name="autoGainControl"
+            control={
+              <CheckboxControl
+                checked={autoGainControl}
+                onChange={(e): void => setAutoGainControl(e.target.checked)}
+              />
+            }
+          >
+            <Label>
+              {t("settings.auto_gain_control_label", "Automatic gain control")}
+            </Label>
+          </InlineField>
+        </Form>
       </>
     );
   };
@@ -429,73 +474,85 @@ export const DeveloperSettingsTab: FC<Props> = ({
           )}
         />
       </FieldRow>
-      <FieldRow>
-        <InputField
-          id="debugTileLayout"
-          type="checkbox"
-          checked={debugTileLayout}
-          label={t("developer_mode.debug_tile_layout_label")}
-          onChange={(event: ChangeEvent<HTMLInputElement>): void =>
-            setDebugTileLayout(event.target.checked)
+      <Form>
+        <InlineField
+          name="debugTileLayout"
+          control={
+            <CheckboxControl
+              checked={debugTileLayout}
+              onChange={(event: ChangeEvent<HTMLInputElement>): void =>
+                setDebugTileLayout(event.target.checked)
+              }
+            />
           }
-        />
-      </FieldRow>
-      <FieldRow>
-        <InputField
-          id="showConnectionStats"
-          type="checkbox"
-          label={t("developer_mode.show_connection_stats")}
-          checked={!!showConnectionStats}
-          onChange={useCallback(
-            (event: ChangeEvent<HTMLInputElement>): void => {
-              setShowConnectionStats(event.target.checked);
-            },
-            [setShowConnectionStats],
-          )}
-        />
-      </FieldRow>
-      <FieldRow>
-        <InputField
-          id="muteAllAudio"
-          type="checkbox"
-          label={t("developer_mode.mute_all_audio")}
-          checked={muteAllAudio}
-          onChange={useCallback(
-            (event: ChangeEvent<HTMLInputElement>): void => {
-              setMuteAllAudio(event.target.checked);
-            },
-            [setMuteAllAudio],
-          )}
-        />
-      </FieldRow>{" "}
-      <FieldRow>
-        <InputField
-          id="alwaysShowIphoneEarpiece"
-          type="checkbox"
-          label={t("developer_mode.always_show_iphone_earpiece")}
-          checked={alwaysShowIphoneEarpiece}
-          onChange={useCallback(
-            (event: ChangeEvent<HTMLInputElement>): void => {
-              setAlwaysShowIphoneEarpiece(event.target.checked);
-            },
-            [setAlwaysShowIphoneEarpiece],
-          )}
-        />
-      </FieldRow>
-      <FieldRow>
-        <InputField
-          id="enableLivekitExtendedLogs"
-          type="checkbox"
-          label="Enable extended livekit logs"
-          checked={enableExtendedLivekitLogs}
-          onChange={useCallback(
-            (event: ChangeEvent<HTMLInputElement>): void => {
-              setEnableExtendedLivekitLogs(event.target.checked);
-            },
-            [setEnableExtendedLivekitLogs],
-          )}
-        />
-      </FieldRow>
+        >
+          <Label>{t("developer_mode.debug_tile_layout_label")}</Label>
+        </InlineField>
+        <InlineField
+          name="showConnectionStats"
+          control={
+            <CheckboxControl
+              checked={!!showConnectionStats}
+              onChange={useCallback(
+                (event: ChangeEvent<HTMLInputElement>): void => {
+                  setShowConnectionStats(event.target.checked);
+                },
+                [setShowConnectionStats],
+              )}
+            />
+          }
+        >
+          <Label>{t("developer_mode.show_connection_stats")}</Label>
+        </InlineField>
+        <InlineField
+          name="muteAllAudio"
+          control={
+            <CheckboxControl
+              checked={muteAllAudio}
+              onChange={useCallback(
+                (event: ChangeEvent<HTMLInputElement>): void => {
+                  setMuteAllAudio(event.target.checked);
+                },
+                [setMuteAllAudio],
+              )}
+            />
+          }
+        >
+          <Label>{t("developer_mode.mute_all_audio")}</Label>
+        </InlineField>
+        <InlineField
+          name="alwaysShowIphoneEarpiece"
+          control={
+            <CheckboxControl
+              checked={alwaysShowIphoneEarpiece}
+              onChange={useCallback(
+                (event: ChangeEvent<HTMLInputElement>): void => {
+                  setAlwaysShowIphoneEarpiece(event.target.checked);
+                },
+                [setAlwaysShowIphoneEarpiece],
+              )}
+            />
+          }
+        >
+          <Label>{t("developer_mode.always_show_iphone_earpiece")}</Label>
+        </InlineField>
+        <InlineField
+          name="enableLivekitExtendedLogs"
+          control={
+            <CheckboxControl
+              checked={enableExtendedLivekitLogs}
+              onChange={useCallback(
+                (event: ChangeEvent<HTMLInputElement>): void => {
+                  setEnableExtendedLivekitLogs(event.target.checked);
+                },
+                [setEnableExtendedLivekitLogs],
+              )}
+            />
+          }
+        >
+          <Label>Enable extended livekit logs</Label>
+        </InlineField>
+      </Form>
       <EditInPlace
         onSubmit={(e) => e.preventDefault()}
         helpLabel={
@@ -508,43 +565,38 @@ export const DeveloperSettingsTab: FC<Props> = ({
         saveButtonLabel={t("developer_mode.custom_transport.save")}
         savingLabel={t("developer_mode.custom_transport.saving")}
         cancelButtonLabel={t("developer_mode.custom_transport.reset")}
-        onSave={useCallback(
-          async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
-            if (roomId === undefined || customTransportTextBuffer === "") {
-              setCustomTransport(null);
-              return;
-            }
+        onSave={useCallback(async (): Promise<void> => {
+          if (roomId === undefined || customTransportTextBuffer === "") {
+            setCustomTransport(null);
+            return;
+          }
 
-            try {
-              const userId = client.getUserId();
-              const deviceId = client.getDeviceId();
-              const serverName = client.getDomain();
+          try {
+            const userId = client.getUserId();
+            const deviceId = client.getDeviceId();
+            const serverName = client.getDomain();
 
-              if (userId === null || deviceId === null || serverName === null) {
-                throw new Error("Invalid user, device ID or server name");
-              }
-              const transport = JSON.parse(customTransportTextBuffer);
-              // Validate the transport by attempting to get a token for it
-              await authenticateWithTransport({
-                client,
-                membership: { userId, deviceId, memberId: "" },
-                transport,
-                serverName: transport.server_name ?? serverName,
-                roomId,
-                slotId: "org.example.fake-slot#room",
-                role: "publisher",
-                logger,
-              });
-              setCustomTransportUpdateError(null);
-              setCustomTransport(transport);
-            } catch {
-              setCustomTransportUpdateError(
-                "invalid transport (did not update)",
-              );
+            if (userId === null || deviceId === null || serverName === null) {
+              throw new Error("Invalid user, device ID or server name");
             }
-          },
-          [customTransportTextBuffer, setCustomTransport, client, roomId],
-        )}
+            const transport = JSON.parse(customTransportTextBuffer);
+            // Validate the transport by attempting to get a token for it
+            await authenticateWithTransport({
+              client,
+              membership: { userId, deviceId, memberId: "" },
+              transport,
+              serverName: transport.server_name ?? serverName,
+              roomId,
+              slotId: "org.example.fake-slot#room",
+              role: "publisher",
+              logger,
+            });
+            setCustomTransportUpdateError(null);
+            setCustomTransport(transport);
+          } catch {
+            setCustomTransportUpdateError("invalid transport (did not update)");
+          }
+        }, [customTransportTextBuffer, setCustomTransport, client, roomId])}
         value={customTransportTextBuffer}
         onChange={useCallback(
           (event: ChangeEvent<HTMLInputElement>): void => {
@@ -552,12 +604,9 @@ export const DeveloperSettingsTab: FC<Props> = ({
           },
           [setCustomTransportTextBuffer],
         )}
-        onCancel={useCallback(
-          (e: React.FormEvent<HTMLFormElement>) => {
-            setCustomTransport(null);
-          },
-          [setCustomTransport],
-        )}
+        onCancel={useCallback(() => {
+          setCustomTransport(null);
+        }, [setCustomTransport])}
         serverInvalid={customTransportUpdateError !== null}
       >
         {customTransportUpdateError !== null && (
@@ -569,6 +618,12 @@ export const DeveloperSettingsTab: FC<Props> = ({
         {t("developer_mode.matrixRTCMode.title")}
       </Heading>
       {matrixRTCModeForced && <p>Your deployment overrides the mode.</p>}
+      {stickyFallback && (
+        <p>
+          Your homeserver does not support sticky events (MSC4354), so calls
+          fall back to compatibility mode.
+        </p>
+      )}
       <Form>
         <InlineField
           name={matrixRTCModeRadioGroup}
@@ -592,7 +647,7 @@ export const DeveloperSettingsTab: FC<Props> = ({
             <RadioControl
               checked={effectiveMatrixRTCMode === MatrixRTCMode.Matrix_2_0}
               value={MatrixRTCMode.Matrix_2_0}
-              disabled={matrixRTCModeForced || !stickyEventsSupported}
+              disabled={matrixRTCModeForced || stickyEventsSupported !== true}
               onChange={onMatrixRTCModeChange}
             />
           }
@@ -660,6 +715,10 @@ export const DeveloperSettingsTab: FC<Props> = ({
       />
       <Separator />
       <AudioProcessingSettings />
+      <Separator />
+      <Button kind="secondary" destructive onClick={throwTestError}>
+        {t("developer_mode.throw_error_button")}
+      </Button>
       <Separator />
       <p>{t("developer_mode.environment_variables")}</p>
       <pre className={styles.pre}>{JSON.stringify(env, null, 2)}</pre>

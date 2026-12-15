@@ -5,6 +5,8 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import { Alert, Button } from "@vector-im/compound-web";
+import classNames from "classnames";
 import {
   type FC,
   type JSX,
@@ -12,32 +14,28 @@ import {
   type Ref,
   useMemo,
 } from "react";
-
-import classNames from "classnames";
-import { Alert, Button } from "@vector-im/compound-web";
 import { useTranslation } from "react-i18next";
 
-import LogoMark from "../icons/LogoMark.svg?react";
-import LogoType from "../icons/LogoType.svg?react";
 import {
   EndCallButton,
   ShareScreenButton,
   SettingsButton,
   ReactionToggleButton,
   LoudspeakerButton,
-  SettingsIconButton,
   EndCallMenuButton,
   type ReactionData,
 } from "../button";
-import styles from "./CallFooter.module.css";
+import LogoMark from "../icons/LogoMark.svg?react";
+import LogoType from "../icons/LogoType.svg?react";
+import { LayoutSwitch } from "../room/LayoutSwitch";
 import { type Behavior } from "../state/Behavior";
+import { type CallTerminationState } from "../state/CallViewModel/CallViewModel";
+import { type LayoutSwitchViewModel } from "../state/LayoutSwitchViewModel";
 import { type ViewModel } from "../state/ViewModel";
 import { useBehavior } from "../useBehavior";
-import { type LayoutSwitchViewModel } from "../state/LayoutSwitchViewModel";
-import { LayoutSwitch } from "../room/LayoutSwitch";
-import { type CallTerminationState } from "../state/CallViewModel/CallViewModel";
-import { type MediaMenuViewModel } from "./MediaMenuViewModel";
+import styles from "./CallFooter.module.css";
 import { MediaMenuButton } from "./MediaMenuButton";
+import { type MediaMenuViewModel } from "./MediaMenuViewModel";
 
 export interface AudioOutputSwitcher {
   targetOutput: string;
@@ -48,13 +46,13 @@ export interface AudioOutputSwitcher {
  * The Snapshot combines all fields required to populate the view.
  *
  * It is a combination of Actions and State.
- * All Actions and State will be wrappen in behaviors.
- * This has the advantage, that actions can mutate.
- * (example: a device gets disconnected, the swicht action is not possible anymore, the actions becomes undefined)
- * With it being reactive we can use the existance of the action to update the rendering without
+ * All Actions and State will be wrapped in behaviors.
+ * This has the advantage that actions can mutate.
+ * (example: a device gets disconnected, the switch action is not possible anymore, the action becomes undefined)
+ * With it being reactive we can use the existence of the action to update the rendering without
  * requiring additional state.
  *
- * Comment: It might not make sense to seperate the two interfaces. Hence the seperation
+ * Comment: It might not make sense to separate the two interfaces. Hence the separation
  * just happens on the syntax level with the `type = ... & ...` notation.
  */
 export type FooterSnapshot = FooterActions & FooterState;
@@ -147,21 +145,6 @@ export const CallFooter: FC<FooterProps> = ({
 
   const buttons: JSX.Element[] = [];
 
-  if (openSettings !== undefined) {
-    // Add the settings button to the center group so it's visible on small
-    // screens. On larger screens the SettingsIconButton with
-    // showForScreenWidth="wide" in the settingsLogoContainer is used instead.
-    buttons.push(
-      <SettingsButton
-        key="settings"
-        size={buttonSize}
-        showForScreenWidth="narrow"
-        onClick={openSettings}
-        data-testid="settings-bottom-center"
-      />,
-    );
-  }
-
   buttons.push(
     <MediaMenuButton
       key="audio"
@@ -208,6 +191,7 @@ export const CallFooter: FC<FooterProps> = ({
     if (audioOutputSwitcher === undefined) return null;
     return (
       <LoudspeakerButton
+        key="audio-output"
         size={buttonSize}
         onClick={() => audioOutputSwitcher.switch()}
         loudspeakerModeEnabled={audioOutputSwitcher.targetOutput === "earpiece"}
@@ -216,6 +200,16 @@ export const CallFooter: FC<FooterProps> = ({
   }, [audioOutputSwitcher, buttonSize]);
 
   if (audioOutputButton) buttons.push(audioOutputButton);
+
+  if (openSettings)
+    buttons.push(
+      <SettingsButton
+        size={buttonSize}
+        key="settings"
+        onClick={openSettings}
+        data-testid="settings-bottom"
+      />,
+    );
 
   if (hangup && (terminateCall || terminationState !== "idle"))
     buttons.push(
@@ -228,7 +222,7 @@ export const CallFooter: FC<FooterProps> = ({
         data-testid="incall_end_call_menu"
       />,
     );
-  else if (hangup)
+  if (hangup && !terminateCall && terminationState === "idle")
     buttons.push(
       <EndCallButton
         size={buttonSize}
@@ -302,21 +296,16 @@ export const CallFooter: FC<FooterProps> = ({
           </div>
         )}
         <div className={styles.settingsLogoContainer}>
-          {openSettings !== undefined && (
-            <SettingsIconButton
-              key="settings"
-              kind="secondary"
-              showForScreenWidth="wide"
-              onClick={openSettings}
-              data-testid="settings-bottom-left"
-            />
-          )}
           {children}
           {(showLogo || debugTileLayout) && logoDebugContainer}
         </div>
         {!hideControls && <div className={styles.buttons}>{buttons}</div>}
         {!hideControls && layoutSwitchVm && (
-          <LayoutSwitch vm={layoutSwitchVm} className={styles.layout} />
+          <LayoutSwitch
+            size={buttonSize}
+            vm={layoutSwitchVm}
+            className={styles.layout}
+          />
         )}
       </div>
     </div>

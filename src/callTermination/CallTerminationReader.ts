@@ -6,6 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import { type RTCSlot } from "@element-hq/matrixrtc-sdk";
 import {
   type IRoomTimelineData,
   type MatrixClient,
@@ -19,7 +20,6 @@ import {
   MatrixRTCSessionEvent,
   type MatrixRTCSession,
 } from "matrix-js-sdk/lib/matrixrtc";
-import { type RTCSlot } from "@element-hq/matrixrtc-sdk";
 import { combineLatest, map, Observable, of, Subject, switchMap } from "rxjs";
 
 import {
@@ -28,8 +28,8 @@ import {
   parseCallTerminationEvent,
   type TerminationEvent,
 } from ".";
-import { CALL_CONTROL_KEY } from "./CallModeration";
 import { type ObservableScope } from "../state/ObservableScope";
+import { CALL_CONTROL_KEY } from "./CallModeration";
 
 /**
  * A sender which has just left may still have a termination event in flight.

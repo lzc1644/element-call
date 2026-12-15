@@ -34,7 +34,8 @@ test("When creator left, avoid reconnect to the same SFU", async ({
   // join
   await creatorPage.getByTestId("lobby_joinCall").click();
   // Spotlight mode to make checking the test visually clearer
-  await creatorPage.getByRole("radio", { name: "Spotlight" }).check();
+  await creatorPage.getByRole("button", { name: "Adjust view" }).click();
+  await creatorPage.getByRole("menuitemradio", { name: "Spotlight" }).click();
 
   // Get the invite link
   await creatorPage.getByRole("button", { name: "Invite" }).click();
@@ -54,9 +55,7 @@ test("When creator left, avoid reconnect to the same SFU", async ({
   // ========
   // ACT: The other user use the invite link to join the call as a guest
   // ========
-  const guestB = await browser.newContext({
-    reducedMotion: "reduce",
-  });
+  const guestB = await browser.newContext();
   const guestBPage = await guestB.newPage();
 
   await guestBPage.goto(inviteLink);
@@ -64,14 +63,13 @@ test("When creator left, avoid reconnect to the same SFU", async ({
   await expect(guestBPage.getByTestId("joincall_joincall")).toBeVisible();
   await guestBPage.getByTestId("joincall_joincall").click();
   await guestBPage.getByTestId("lobby_joinCall").click();
-  await guestBPage.getByRole("radio", { name: "Spotlight" }).check();
+  await guestBPage.getByRole("button", { name: "Adjust view" }).click();
+  await guestBPage.getByRole("menuitemradio", { name: "Spotlight" }).click();
 
   // ========
   // ACT: add a third user to the call to reproduce the bug
   // ========
-  const guestC = await browser.newContext({
-    reducedMotion: "reduce",
-  });
+  const guestC = await browser.newContext();
   const guestCPage = await guestC.newPage();
   // Track WebSocket connections
   let wsConnectionCount = 0;
@@ -88,7 +86,8 @@ test("When creator left, avoid reconnect to the same SFU", async ({
   await expect(guestCPage.getByTestId("joincall_joincall")).toBeVisible();
   await guestCPage.getByTestId("joincall_joincall").click();
   await guestCPage.getByTestId("lobby_joinCall").click();
-  await guestCPage.getByRole("radio", { name: "Spotlight" }).check();
+  await guestCPage.getByRole("button", { name: "Adjust view" }).click();
+  await guestCPage.getByRole("menuitemradio", { name: "Spotlight" }).click();
 
   await guestCPage.waitForTimeout(1000);
   if (wsConnectionCount === 2) {

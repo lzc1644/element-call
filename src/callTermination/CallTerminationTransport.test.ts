@@ -6,6 +6,11 @@ Please see LICENSE in the repository root for full details.
 */
 
 import {
+  createRTCSlot,
+  createSdkMatrixBackend,
+  E2eeType,
+} from "@element-hq/matrixrtc-sdk";
+import {
   createRoomWidgetClient,
   EventStatus,
   type IEvent,
@@ -24,11 +29,6 @@ import {
   WidgetApiFromWidgetAction,
   WidgetApiToWidgetAction,
 } from "matrix-widget-api";
-import {
-  createRTCSlot,
-  createSdkMatrixBackend,
-  E2eeType,
-} from "@element-hq/matrixrtc-sdk";
 import { expect, onTestFinished, test, vi } from "vitest";
 
 import {
@@ -38,12 +38,8 @@ import {
   isCallTerminationEvent,
   parseCallTerminationEvent,
 } from ".";
-import {
-  CALL_CONTROL_KEY,
-  callControlMember,
-  createCallModeration,
-} from "./CallModeration";
-import { CallTerminationReader } from "./CallTerminationReader";
+import { ReactionsReader } from "../reactions/ReactionsReader";
+import { MockRTCSession, mockRtcMembership, testScope } from "../utils/test";
 import {
   localRtcMember,
   localRtcMemberDevice2,
@@ -51,9 +47,13 @@ import {
   alice,
   local,
 } from "../utils/test-fixtures";
-import { MockRTCSession, mockRtcMembership, testScope } from "../utils/test";
 import { getBasicRTCSession } from "../utils/test-viewmodel";
-import { ReactionsReader } from "../reactions/ReactionsReader";
+import {
+  CALL_CONTROL_KEY,
+  callControlMember,
+  createCallModeration,
+} from "./CallModeration";
+import { CallTerminationReader } from "./CallTerminationReader";
 
 // The native Rust SDK grants this call-event type, NOT arbitrary requested types.
 // get_element_call_required_permissions: matrix-sdk-ffi/src/widget.rs.

@@ -6,7 +6,23 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import type * as MatrixRTCSdk from "@element-hq/matrixrtc-sdk";
 import {
+  constant,
+  MatrixRTCMode,
+  type RTCSlot,
+} from "@element-hq/matrixrtc-sdk";
+import { type Behavior } from "@element-hq/matrixrtc-sdk";
+import { act, render, type RenderResult } from "@testing-library/react";
+import { fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TooltipProvider } from "@vector-im/compound-web";
+import { type CallMembership } from "matrix-js-sdk/lib/matrixrtc";
+import { BrowserRouter } from "react-router-dom";
+import useMeasure from "react-use-measure";
+import { BehaviorSubject, NEVER } from "rxjs";
+import {
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -14,21 +30,27 @@ import {
   type MockedFunction,
   vi,
 } from "vitest";
-import {
-  act,
-  fireEvent,
-  render,
-  type RenderResult,
-} from "@testing-library/react";
-import { BehaviorSubject, NEVER } from "rxjs";
-import { BrowserRouter } from "react-router-dom";
-import { type CallMembership } from "matrix-js-sdk/lib/matrixrtc";
-import { TooltipProvider } from "@vector-im/compound-web";
-import userEvent from "@testing-library/user-event";
-import useMeasure from "react-use-measure";
 
-import { ActiveCall, InCallView } from "./InCallView";
+import { AppBar } from "../AppBar";
+import { E2eeType } from "../e2ee/e2eeType";
+import { useRoomEncryptionSystem } from "../e2ee/sharedKeyManagement";
+import { MediaDevicesContext } from "../MediaDevicesContext";
+import { ReactionsSenderProvider } from "../reactions/useReactionsSender";
+import { RootElementProvider } from "../RootElementContext";
 import {
+  type CallViewModel,
+  type CallViewModelOptions,
+} from "../state/CallViewModel/CallViewModel";
+import { type MediaDevices as ECMediaDevices } from "../state/MediaDevices";
+import { SpotlightTile } from "../tile/SpotlightTile";
+import {
+  BackgroundEffectsProvider,
+  createAppBackgroundEffects,
+} from "../tracks/BackgroundEffectsContext";
+import { MemberAudioRenderer } from "../tracks/MemberAudioRenderer";
+import { getUrlParams } from "../UrlParams";
+import {
+  mockConfig,
   mockMediaDevices,
   mockMuteStates,
   mockRtcMembership,
@@ -36,43 +58,19 @@ import {
   mockRTCMember,
   testScope,
 } from "../utils/test";
-import { E2eeType } from "../e2ee/e2eeType";
+import { alice, local, aliceRtcMember } from "../utils/test-fixtures";
+import {
+  bobRtcMember,
+  localRtcMember as localFixtureRtcMember,
+} from "../utils/test-fixtures";
 import {
   getBasicCallViewModelEnvironment,
   getBasicRTCSession,
 } from "../utils/test-viewmodel";
-import {
-  type CallViewModel,
-  type CallViewModelOptions,
-} from "../state/CallViewModel/CallViewModel";
-import {
-  alice,
-  aliceRtcMember,
-  bobRtcMember,
-  local,
-  localRtcMember as localFixtureRtcMember,
-} from "../utils/test-fixtures";
-import { ReactionsSenderProvider } from "../reactions/useReactionsSender";
-import { useRoomEncryptionSystem } from "../e2ee/sharedKeyManagement";
-import { MemberAudioRenderer } from "../tracks/MemberAudioRenderer";
-import type * as MatrixRTCSdk from "@element-hq/matrixrtc-sdk";
-import {
-  type Behavior,
-  constant,
-  type RTCSlot,
-} from "@element-hq/matrixrtc-sdk";
-import { MediaDevicesContext } from "../MediaDevicesContext";
-import { type MediaDevices as ECMediaDevices } from "../state/MediaDevices";
-import { AppBar } from "../AppBar";
-import { type MatrixInfo } from "./VideoPreview";
-import {
-  BackgroundEffectsProvider,
-  createAppBackgroundEffects,
-} from "../tracks/BackgroundEffectsContext";
 import { initializeWidget } from "../widget";
-import { RootElementProvider } from "../RootElementContext";
+import { ActiveCall, InCallView, rtcParticipationOptions } from "./InCallView";
 import styles from "./InCallView.module.css";
-import { SpotlightTile } from "../tile/SpotlightTile";
+import { type MatrixInfo } from "./VideoPreview";
 
 initializeWidget();
 vi.hoisted(
@@ -481,6 +479,7 @@ function renderActiveCall(): RenderResult & { slot: RTCSlot } {
               onShareClick={null}
               e2eeSystem={{ kind: E2eeType.NONE }}
               media={fakeLocalMedia()}
+              stickyEventsSupported
               onLeft={(): void => {}}
             />
           </TooltipProvider>
@@ -490,6 +489,32 @@ function renderActiveCall(): RenderResult & { slot: RTCSlot } {
   );
   return { ...result, slot };
 }
+
+describe("rtcParticipationOptions", () => {
+  const urlParams = getUrlParams("", "");
+  afterEach(() => vi.restoreAllMocks());
+
+  it("joins in Matrix 2.0 mode when the homeserver supports sticky events", () => {
+    mockConfig({ matrix_rtc_mode: MatrixRTCMode.Matrix_2_0 });
+    expect(rtcParticipationOptions(urlParams, true).matrixRTCMode).toBe(
+      MatrixRTCMode.Matrix_2_0,
+    );
+  });
+
+  it("falls back to compatibility mode when the homeserver lacks sticky events", () => {
+    mockConfig({ matrix_rtc_mode: MatrixRTCMode.Matrix_2_0 });
+    expect(rtcParticipationOptions(urlParams, false).matrixRTCMode).toBe(
+      MatrixRTCMode.Compatibility,
+    );
+  });
+
+  it("keeps compatibility mode when the homeserver lacks sticky events", () => {
+    mockConfig({ matrix_rtc_mode: MatrixRTCMode.Compatibility });
+    expect(rtcParticipationOptions(urlParams, false).matrixRTCMode).toBe(
+      MatrixRTCMode.Compatibility,
+    );
+  });
+});
 
 describe("ActiveCall", () => {
   it("creates the view models and renders the end-call menu", async () => {
@@ -555,6 +580,7 @@ describe("ActiveCall", () => {
                     onShareClick={null}
                     e2eeSystem={{ kind: E2eeType.NONE }}
                     media={fakeLocalMedia()}
+                    stickyEventsSupported
                     onLeft={(): void => {}}
                   />
                 </TooltipProvider>

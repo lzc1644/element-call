@@ -12,10 +12,17 @@ import {
   MatrixEventEvent,
   RoomEvent as MatrixRoomEvent,
 } from "matrix-js-sdk";
-import { describe, expect, test, vi } from "vitest";
 import { EventStatus } from "matrix-js-sdk/lib/models/event";
+import { BehaviorSubject } from "rxjs";
+import { describe, expect, test, vi } from "vitest";
 
-import { getBasicRTCSession } from "../utils/test-viewmodel";
+import { CallTerminationEventType, ElementCallTerminateEventType } from ".";
+import {
+  mockRTCMember,
+  mockRTCSlot,
+  mockRtcMembership,
+  testScope,
+} from "../utils/test";
 import {
   alice,
   aliceDeviceId,
@@ -23,16 +30,9 @@ import {
   localRtcMember,
   localRtcMemberDevice2,
 } from "../utils/test-fixtures";
-import {
-  mockRTCMember,
-  mockRTCSlot,
-  mockRtcMembership,
-  testScope,
-} from "../utils/test";
-import { BehaviorSubject } from "rxjs";
-import { CallTerminationReader } from "./CallTerminationReader";
+import { getBasicRTCSession } from "../utils/test-viewmodel";
 import { CALL_CONTROL_KEY } from "./CallModeration";
-import { CallTerminationEventType, ElementCallTerminateEventType } from ".";
+import { CallTerminationReader } from "./CallTerminationReader";
 
 function emitTimeline(
   rtcSession: ReturnType<typeof getBasicRTCSession>["rtcSession"],

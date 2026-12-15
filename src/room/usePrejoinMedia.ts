@@ -5,16 +5,16 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { useEffect, useState } from "react";
 import { constant, type LocalMedia } from "@element-hq/matrixrtc-sdk";
+import { useEffect, useState } from "react";
 
 import { useMediaDevices } from "../MediaDevicesContext";
-import { type MuteStates } from "../state/MuteStates";
-import { ObservableScope } from "../state/ObservableScope";
 import {
   createLobbyMediaViewModel,
   type LobbyMediaViewModel,
 } from "../state/LobbyMediaViewModel";
+import { type MuteStates } from "../state/MuteStates";
+import { ObservableScope } from "../state/ObservableScope";
 import { useBackgroundEffectsState$ } from "../tracks/BackgroundEffectsContext";
 import { useBehavior } from "../useBehavior";
 import { captureSettings } from "./InCallView";

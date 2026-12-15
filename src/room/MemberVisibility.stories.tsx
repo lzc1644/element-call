@@ -5,31 +5,31 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { type Meta, type StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
-import { type ReactNode, useEffect, useRef, useState } from "react";
 import { animated } from "@react-spring/web";
+import { type Meta, type StoryObj } from "@storybook/react-vite";
 import { Button } from "@vector-im/compound-web";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
-import styles from "./InCallView.module.css";
+import { CallFooter, type FooterSnapshot } from "../components/CallFooter";
 import footerStyles from "../components/CallFooter.module.css";
 import { type MediaMenuSnapshot } from "../components/MediaMenuViewModel";
-import { CallFooter, type FooterSnapshot } from "../components/CallFooter";
 import { Grid, type TileProps } from "../grid/Grid";
 import { makeSpotlightExpandedLayout } from "../grid/SpotlightExpandedLayout";
 import { RootElementProvider } from "../RootElementContext";
 import { constant } from "../state/Behavior";
+import { createFloatingTile } from "../state/FloatingTile";
+import { type SpotlightExpandedLayout } from "../state/layout-types";
+import { createRingingMedia } from "../state/media/RingingMediaViewModel";
 import { ObservableScope } from "../state/ObservableScope";
 import {
   GridTileViewModel,
   SpotlightTileViewModel,
   type TileViewModel,
 } from "../state/TileViewModel";
-import { type SpotlightExpandedLayout } from "../state/layout-types";
-import { createFloatingTile } from "../state/FloatingTile";
-import { createRingingMedia } from "../state/media/RingingMediaViewModel";
 import { createStaticViewModel, useStaticViewModel } from "../state/ViewModel";
 import { useBehavior } from "../useBehavior";
+import styles from "./InCallView.module.css";
 
 const layers = makeSpotlightExpandedLayout({
   minBounds$: constant({ width: 800, height: 500 }),
@@ -192,7 +192,6 @@ function PreviewTile({
     >
       <video
         ref={videoRef}
-        className={camera ? undefined : styles.spotlightItem}
         data-background="transparent"
         data-video-enabled="true"
         aria-hidden="false"

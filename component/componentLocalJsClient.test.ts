@@ -5,7 +5,6 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
-import { afterEach, expect, test, vi } from "vitest";
 import {
   ClientEvent,
   ConnectionError,
@@ -13,6 +12,7 @@ import {
   type MatrixClient,
   SyncState,
 } from "matrix-js-sdk";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { createComponentLocalJsClient } from "./componentLocalJsClient";
 
@@ -58,6 +58,7 @@ test("sends the RTC session's encrypted events with the host's crypto", async ()
 test.each([
   "sendEvent",
   "redactEvent",
+  "resendEvent",
   "decryptEventIfNeeded",
   "_unstable_sendStickyEvent",
   "_unstable_sendStickyDelayedEvent",
@@ -138,6 +139,8 @@ function mockHost(): MatrixClient & { token: string } {
     _unstable_sendStickyDelayedEvent: vi.fn(),
     encryptAndSendToDevice: vi.fn(),
     redactEvent: vi.fn(),
+    resendEvent: vi.fn(),
+    cancelPendingEvent: vi.fn(),
     decryptEventIfNeeded: vi.fn(),
     setDisplayName: vi.fn(),
     setAvatarUrl: vi.fn(),

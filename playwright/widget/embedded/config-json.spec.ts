@@ -43,6 +43,7 @@ for (const [answer, respond] of Object.entries(HOST_ANSWERS)) {
       });
 
       await TestHelpers.startCallInCurrentRoom(page);
+      await TestHelpers.approveWidgetPermissions(page);
 
       await expect(
         page

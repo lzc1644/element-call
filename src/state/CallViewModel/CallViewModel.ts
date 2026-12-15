@@ -33,8 +33,8 @@ import {
   type RoomMember,
   RoomStateEvent,
 } from "matrix-js-sdk";
+import { logger as rootLogger } from "matrix-js-sdk/lib/logger";
 import { EventStatus, type MatrixEvent } from "matrix-js-sdk/lib/models/event";
-import { v4 as uuidv4 } from "uuid";
 import {
   BehaviorSubject,
   EMPTY,
@@ -62,48 +62,14 @@ import {
   timer,
   takeUntil,
 } from "rxjs";
-import { logger as rootLogger } from "matrix-js-sdk/lib/logger";
+import { v4 as uuidv4 } from "uuid";
 
-import { createToggle$ } from "../../utils/observable";
-import {
-  duplicateTiles,
-  playReactionsSound,
-  showReactions,
-} from "../../settings/settings";
-import { platform } from "../../Platform";
-import { setPipEnabled$ } from "../../controls";
-import { TileStore } from "../TileStore";
-import { gridLikeLayout } from "../GridLikeLayout";
-import { spotlightExpandedLayout } from "../SpotlightExpandedLayout";
-import { oneOnOneDesktopLayout } from "../OneOnOneDesktopLayout";
-import { oneOnOneMobileLayout } from "../OneOnOneMobileLayout";
-import { pipLayout } from "../PipLayout";
-import {
-  type RaisedHandInfo,
-  type ReactionInfo,
-  type ReactionOption,
-} from "../../reactions";
-import { type BackgroundEffectsState } from "../BackgroundEffects";
-import { shallowEquals as arrayShallowEquals } from "../../utils/array";
-import { type MediaDevices } from "../MediaDevices";
-import { type MuteStates } from "../MuteStates";
-import {
-  followDevice,
-  followMuteState,
-  followProcessor,
-  type TrackSupply,
-} from "../localMediaControls";
-import { HeaderStyle, type UrlParams } from "../../UrlParams";
-import { type HostBridge, nullHostBridge } from "../../HostBridge";
+import { PosthogAnalytics } from "../../analytics/PosthogAnalytics.ts";
 import {
   CallTerminationEventType,
   createCallTerminationContent,
   type TerminationEvent,
 } from "../../callTermination";
-import {
-  CallTerminationReader,
-  type CallTerminationSource,
-} from "../../callTermination/CallTerminationReader";
 import {
   callControlMember,
   createCallModeration,
@@ -111,6 +77,34 @@ import {
   type CallModerationAction,
   type CallModerationErrorCode,
 } from "../../callTermination/CallModeration";
+import {
+  CallTerminationReader,
+  type CallTerminationSource,
+} from "../../callTermination/CallTerminationReader";
+import { setPipEnabled$ } from "../../controls";
+import { type HostBridge, nullHostBridge } from "../../HostBridge";
+import { platform } from "../../Platform";
+import {
+  type RaisedHandInfo,
+  type ReactionInfo,
+  type ReactionOption,
+} from "../../reactions";
+import {
+  duplicateTiles,
+  playReactionsSound,
+  showReactions,
+} from "../../settings/settings";
+import { HeaderStyle, type UrlParams } from "../../UrlParams";
+import { shallowEquals as arrayShallowEquals } from "../../utils/array";
+import {
+  type ElementCallError,
+  fromMatrixRTCError,
+  UnknownCallError,
+} from "../../utils/errors.ts";
+import { createToggle$ } from "../../utils/observable";
+import { type BackgroundEffectsState } from "../BackgroundEffects";
+import { createFloatingTile } from "../FloatingTile.ts";
+import { gridLikeLayout } from "../GridLikeLayout";
 import {
   layoutShallowEquals,
   type Layout,
@@ -124,11 +118,36 @@ import {
   type OneOnOneMedia,
 } from "../layoutMedia.ts";
 import {
-  type ElementCallError,
-  fromMatrixRTCError,
-  UnknownCallError,
-} from "../../utils/errors.ts";
-import { PosthogAnalytics } from "../../analytics/PosthogAnalytics.ts";
+  type LayoutSwitchViewModel,
+  createLayoutSwitchViewModel,
+} from "../LayoutSwitchViewModel.ts";
+import {
+  followDevice,
+  followMuteState,
+  followProcessor,
+  type TrackSupply,
+} from "../localMediaControls";
+import { type LocalUserMediaViewModel } from "../media/LocalUserMediaViewModel.ts";
+import { type MediaViewModel } from "../media/MediaViewModel.ts";
+import { type RemoteUserMediaViewModel } from "../media/RemoteUserMediaViewModel.ts";
+import {
+  createRingingMedia,
+  type RingingMediaViewModel,
+} from "../media/RingingMediaViewModel.ts";
+import { type ScreenShareViewModel } from "../media/ScreenShareViewModel.ts";
+import { type UserMediaViewModel } from "../media/UserMediaViewModel.ts";
+import {
+  createWrappedUserMedia,
+  type WrappedUserMediaViewModel,
+} from "../media/WrappedUserMediaViewModel.ts";
+import { type MediaDevices } from "../MediaDevices";
+import { type MuteStates } from "../MuteStates";
+import { oneOnOneDesktopLayout } from "../OneOnOneDesktopLayout";
+import { oneOnOneMobileLayout } from "../OneOnOneMobileLayout";
+import { pipLayout } from "../PipLayout";
+import { spotlightExpandedLayout } from "../SpotlightExpandedLayout";
+import { TileStore } from "../TileStore";
+import { type GridTileViewModel } from "../TileViewModel.ts";
 import {
   type AutoLeaveReason,
   type CallNotificationWrapper,
@@ -136,25 +155,6 @@ import {
   createReceivedDecline$,
 } from "./CallNotificationLifecycle.ts";
 import { createFunctionalMembers$ } from "./FunctionalMembers.ts";
-import {
-  type LayoutSwitchViewModel,
-  createLayoutSwitchViewModel,
-} from "../LayoutSwitchViewModel.ts";
-import {
-  createWrappedUserMedia,
-  type WrappedUserMediaViewModel,
-} from "../media/WrappedUserMediaViewModel.ts";
-import { type ScreenShareViewModel } from "../media/ScreenShareViewModel.ts";
-import { type UserMediaViewModel } from "../media/UserMediaViewModel.ts";
-import { type MediaViewModel } from "../media/MediaViewModel.ts";
-import { type LocalUserMediaViewModel } from "../media/LocalUserMediaViewModel.ts";
-import { type RemoteUserMediaViewModel } from "../media/RemoteUserMediaViewModel.ts";
-import {
-  createRingingMedia,
-  type RingingMediaViewModel,
-} from "../media/RingingMediaViewModel.ts";
-import { type GridTileViewModel } from "../TileViewModel.ts";
-import { createFloatingTile } from "../FloatingTile.ts";
 
 /** How a call captures and encodes the tracks it publishes. */
 export interface CaptureSettings {
@@ -308,10 +308,6 @@ export type CreateTermination$ = (
   client: CallViewModelProps["client"],
 ) => Observable<TerminationEvent>;
 
-/** Create the Matrix termination event stream for a call's lifetime. */
-export const createTermination$: CreateTermination$ = (scope, source, client) =>
-  new CallTerminationReader(scope, source, client).termination$;
-
 /**
  * The options {@link createCallViewModel$} takes from the parameters Element
  * Call was started with.
@@ -349,8 +345,8 @@ export const THROTTLE_SOUND_EFFECT_MS = 500;
 const showFooterMs = 3000;
 
 interface LayoutScanState {
-  layout: Layout | null;
   overflowing: boolean;
+  layout: Layout | null;
   tiles: TileStore;
 }
 
@@ -519,9 +515,6 @@ export interface CallViewModel {
    * and header as overlays.
    */
   edgeToEdge$: Behavior<boolean>;
-  /**
-   * Whether the call layout is overflowing the interface (causing it to scroll).
-   */
   overflowing$: Behavior<boolean>;
 
   /**
@@ -1571,7 +1564,6 @@ export function createCallViewModel$(
           let layout: Layout;
           let newTiles: TileStore;
           let pip: GridTileViewModel | undefined;
-          let overflowing = false;
           switch (media.type) {
             case "grid":
             case "spotlight-landscape":
@@ -1583,7 +1575,6 @@ export function createCallViewModel$(
                 setVisibleTiles,
                 prevTiles,
               );
-              overflowing = newTiles.gridTiles.length > visibleTiles;
               break;
             case "spotlight-expanded":
               [layout, newTiles] = spotlightExpandedLayout(
@@ -1617,7 +1608,11 @@ export function createCallViewModel$(
             tile.setShowOutline(tile === pip);
           }
 
-          return { layout, overflowing, tiles: newTiles };
+          return {
+            layout,
+            overflowing: newTiles.gridTiles.length > visibleTiles,
+            tiles: newTiles,
+          };
         },
         { layout: null, overflowing: false, tiles: TileStore.empty(scope) },
       ),
@@ -1633,10 +1628,6 @@ export function createCallViewModel$(
       // Drop redundant layout updates before they would hit React.
       distinctUntilChanged(layoutShallowEquals),
     ),
-  );
-
-  const overflowing$ = scope.behavior<boolean>(
-    layoutInternals$.pipe(map(({ overflowing }) => overflowing)),
   );
 
   /**
@@ -1893,7 +1884,9 @@ export function createCallViewModel$(
     settingsOpen$: settingsOpen$,
     setSettingsOpen$: setSettingsOpen$,
     edgeToEdge$,
-    overflowing$,
+    overflowing$: scope.behavior(
+      layoutInternals$.pipe(map(({ overflowing }) => overflowing)),
+    ),
     earpieceMode$: earpieceMode$,
     audioOutputSwitcher$: audioOutputSwitcher$,
     reconnecting$,

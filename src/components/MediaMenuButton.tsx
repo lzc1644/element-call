@@ -9,10 +9,10 @@ import { type FC, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { MicButton, VideoButton } from "../button";
-import { MediaMuteAndSwitchButton } from "./MediaMuteAndSwitchButton";
-import { type MediaMenuViewModel } from "./MediaMenuViewModel";
-import { SelfPreview } from "./SelfPreview";
 import { useBehavior } from "../useBehavior";
+import { type MediaMenuViewModel } from "./MediaMenuViewModel";
+import { MediaMuteAndSwitchButton } from "./MediaMuteAndSwitchButton";
+import { SelfPreview } from "./SelfPreview";
 
 interface Props {
   vm: MediaMenuViewModel;
@@ -88,6 +88,7 @@ export const MediaMenuButton: FC<Props> = ({ vm, kind, size }) => {
 
   return kind === "audio" ? (
     <MediaMuteAndSwitchButton
+      size={size}
       iconsAndLabels="audio"
       enabled={enabled}
       busy={busy}
@@ -102,6 +103,7 @@ export const MediaMenuButton: FC<Props> = ({ vm, kind, size }) => {
     />
   ) : (
     <MediaMuteAndSwitchButton
+      size={size}
       iconsAndLabels="video"
       enabled={enabled}
       busy={busy}

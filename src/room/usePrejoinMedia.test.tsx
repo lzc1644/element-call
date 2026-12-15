@@ -5,16 +5,16 @@ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 Please see LICENSE in the repository root for full details.
 */
 
+import { createLocalMedia, type LocalMedia } from "@element-hq/matrixrtc-sdk";
 import { act, render, waitFor } from "@testing-library/react";
 import { type JSX } from "react";
 import { NEVER } from "rxjs";
 import { expect, test, vi } from "vitest";
-import { createLocalMedia, type LocalMedia } from "@element-hq/matrixrtc-sdk";
 
-import { MediaDevicesContext } from "../MediaDevicesContext";
-import { MuteStates } from "../state/MuteStates";
-import { constant } from "../state/Behavior";
 import { nullHostBridge } from "../HostBridge";
+import { MediaDevicesContext } from "../MediaDevicesContext";
+import { constant } from "../state/Behavior";
+import { MuteStates } from "../state/MuteStates";
 import { flushPromises, mockMediaDevices, testScope } from "../utils/test";
 import { usePrejoinMedia } from "./usePrejoinMedia";
 

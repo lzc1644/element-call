@@ -15,8 +15,6 @@ Please see LICENSE in the repository root for full details.
  * the package directly; this bundle goes away once the existing ones have.
  */
 
-import { logger as rootLogger } from "matrix-js-sdk/lib/logger";
-import { EMPTY, filter, map, type Observable, of, switchMap, take } from "rxjs";
 import {
   type Behavior,
   createRTCSlot,
@@ -26,19 +24,22 @@ import {
   type RemoteRTCMember,
   type RTCParticipation,
 } from "@element-hq/matrixrtc-sdk";
+import { UNSTABLE_MSC4354_STICKY_EVENTS } from "matrix-js-sdk";
+import { logger as rootLogger } from "matrix-js-sdk/lib/logger";
+import { EMPTY, filter, map, type Observable, of, switchMap, take } from "rxjs";
 
+import { createCallMatrixBackend } from "../src/CallMatrixBackend";
+import { createWidgetHostBridge } from "../src/HostBridge";
+import {
+  captureSettings,
+  rtcParticipationOptions,
+} from "../src/room/InCallView";
 import {
   callViewModelOptionsFromParams,
   type CallViewModel,
   createCallViewModel$,
   initialPublishRequests,
 } from "../src/state/CallViewModel/CallViewModel";
-import {
-  captureSettings,
-  rtcParticipationOptions,
-} from "../src/room/InCallView";
-import { createCallMatrixBackend } from "../src/CallMatrixBackend";
-import { createWidgetHostBridge } from "../src/HostBridge";
 import { MediaDevices } from "../src/state/MediaDevices";
 import { MuteStates } from "../src/state/MuteStates";
 import { getUrlParams } from "../src/UrlParams";
@@ -95,6 +96,12 @@ export async function createMatrixRTCSdk(
   const encryptionSystem = { kind: E2eeType.PER_PARTICIPANT } as const;
   const capture = captureSettings();
   const backend = createCallMatrixBackend(client, room);
+  const stickyEventsSupported = await backend
+    .doesServerSupportUnstableFeature(UNSTABLE_MSC4354_STICKY_EVENTS)
+    .catch((error) => {
+      logger.warn("Failed to check if sticky events are supported", error);
+      return false;
+    });
   const slot = createRTCSlot(scope, backend, {
     encryptionSystem,
     slotDescription: { application, id },
@@ -123,7 +130,7 @@ export async function createMatrixRTCSdk(
           .setAlwaysOnScreen(true)
           .catch(failed("Failed to make the widget sticky"));
       const participation = slot.join({
-        ...rtcParticipationOptions(urlParams),
+        ...rtcParticipationOptions(urlParams, stickyEventsSupported),
         publish: initialPublishRequests(muteStates, mediaDevices, capture),
       });
       vm = createCallViewModel$(

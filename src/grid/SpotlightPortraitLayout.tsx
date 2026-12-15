@@ -6,12 +6,12 @@ Please see LICENSE in the repository root for full details.
 */
 
 import { type ReactNode, type CSSProperties } from "react";
-import { useBehavior } from "../useBehavior";
 
-import { type CallLayout, arrangeTiles } from "./CallLayout";
 import { type SpotlightPortraitLayout as SpotlightPortraitLayoutModel } from "../state/layout-types.ts";
-import styles from "./SpotlightPortraitLayout.module.css";
+import { useBehavior } from "../useBehavior";
+import { type CallLayout, arrangeTiles } from "./CallLayout";
 import { useUpdateLayout, useVisibleTiles } from "./Grid";
+import styles from "./SpotlightPortraitLayout.module.css";
 
 interface GridCSSProperties extends CSSProperties {
   "--grid-gap": string;

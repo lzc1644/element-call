@@ -6,20 +6,20 @@ Please see LICENSE in the repository root for full details.
 */
 
 import { type Meta, type StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { useEffect, useState, type ReactNode } from "react";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { SpotlightTile } from "./SpotlightTile";
-import styles from "./SpotlightTile.module.css";
 import { RootElementProvider } from "../RootElementContext";
-import { ObservableScope } from "../state/ObservableScope";
-import { SpotlightTileViewModel } from "../state/TileViewModel";
 import { constant } from "../state/Behavior";
-import { createVolumeControls } from "../state/VolumeControls";
+import { EncryptionStatus } from "../state/media/MemberMediaViewModel";
 import { type RemoteScreenShareViewModel } from "../state/media/RemoteScreenShareViewModel";
 import { type RemoteUserMediaViewModel } from "../state/media/RemoteUserMediaViewModel";
+import { ObservableScope } from "../state/ObservableScope";
+import { SpotlightTileViewModel } from "../state/TileViewModel";
+import { createVolumeControls } from "../state/VolumeControls";
+import { SpotlightTile } from "./SpotlightTile";
+import styles from "./SpotlightTile.module.css";
 import { type CallModerationProps } from "./useCallModeration";
-import { EncryptionStatus } from "../state/media/MemberMediaViewModel";
 
 function SpotlightStory({
   audio,

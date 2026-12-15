@@ -8,9 +8,10 @@ Please see LICENSE in the repository root for full details.
 import type { Preview } from "@storybook/react-vite";
 import { TooltipProvider } from "@vector-im/compound-web";
 import { logger } from "matrix-js-sdk/lib/logger";
+import { initReactI18next } from "react-i18next";
+import { useEffect } from "storybook/preview-api";
 
 import EN from "../locales/en/app.json";
-import { initReactI18next } from "react-i18next";
 import { i18n } from "../src/utils/i18n";
 import "../src/index.css";
 
@@ -47,11 +48,17 @@ const preview: Preview = {
   },
   tags: ["autodocs"],
   decorators: [
-    (Story) => (
-      <TooltipProvider>
-        <Story />
-      </TooltipProvider>
-    ),
+    (Story) => {
+      useEffect(() => {
+        // Enable the body to receive global Element Call styles
+        document.body.setAttribute("data-element-call-root", "");
+      });
+      return (
+        <TooltipProvider>
+          <Story />
+        </TooltipProvider>
+      );
+    },
   ],
 };
 

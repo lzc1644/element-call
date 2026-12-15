@@ -8,8 +8,8 @@ Please see LICENSE in the repository root for full details.
 import { expect, test } from "@playwright/test";
 
 import { widgetTest } from "../fixtures/widget-user.ts";
-import { TestHelpers } from "./test-helpers.ts";
 import { SpaHelpers } from "../spa-helpers.ts";
+import { TestHelpers } from "./test-helpers.ts";
 
 widgetTest.use({ callType: "dm" });
 widgetTest.describe.configure({ timeout: 90_000 });

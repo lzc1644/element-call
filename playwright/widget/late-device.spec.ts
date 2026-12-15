@@ -41,11 +41,13 @@ widgetTest(
     await listDevicesOnlyInTheCall(brooks.page);
 
     await TestHelpers.startCallInCurrentRoom(brooks.page, false);
+    await TestHelpers.approveWidgetPermissions(brooks.page);
     await expect(whistler.page.getByText("Incoming video call")).toBeVisible();
     await whistler.page
       .getByRole("alert")
       .getByRole("button", { name: "Join" })
       .click();
+    await TestHelpers.approveWidgetPermissions(whistler.page);
 
     const brooksFrame = brooks.page
       .locator('iframe[title="Element Call"]')
@@ -59,9 +61,7 @@ widgetTest(
       .locator('iframe[title="Element Call"]')
       .contentFrame();
     await TestHelpers.expectVisibleVideoCount(whistlerFrame, 2);
-    await expect(whistlerFrame.getByText("Waiting for media...")).toHaveCount(
-      0,
-    );
+    await expect(whistlerFrame.getByText("Waiting for media…")).toHaveCount(0);
   },
 );
 
